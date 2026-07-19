@@ -1,4 +1,5 @@
 import { runCommittee, unavailableVerdict } from "@/lib/committee";
+import { baselineEvidenceIntelligence } from "@/lib/evidence-intelligence";
 import { loadMatchingFixture, recordLiveFixture } from "@/lib/fixture";
 import { GeminiError } from "@/lib/gemini";
 import { researchStartup } from "@/lib/research/coordinator";
@@ -71,6 +72,7 @@ export async function POST(request: Request) {
         send("research", analysis.research);
         sendStage("research", "complete", "Evidence dossier ready.");
         sendStage("committee", "active", "The committee is replaying its recorded positions.");
+        if (analysis.intelligence) send("intelligence", analysis.intelligence);
         analysis.reviews.forEach((review) => send("review", review));
         sendStage("committee", "complete", "Committee positions ready.");
         if (analysis.trace) {
@@ -118,6 +120,10 @@ export async function POST(request: Request) {
         sendStage("committee", "active", "Specialists are forming independent evidence-bound positions.");
         let traceWasStreamed = false;
         const committee = await runCommittee(research, {
+          onIntelligenceReady: (intelligence) => {
+            send("intelligence", intelligence);
+            send("status", { label: "Evidence claims, conflicts, agreement, and uncertainty limits are verified." });
+          },
           onReviewComplete: (review) => {
             send("review", review);
             send("status", { label: `${review.role} has entered a position.` });
@@ -155,6 +161,7 @@ export async function POST(request: Request) {
         sendStage("chair", "limited", "The Chair cannot convene without public evidence.");
         send("complete", {
           research,
+          intelligence: baselineEvidenceIntelligence(research),
           reviews: [],
           trace: null,
           coverage: EMPTY_COVERAGE,

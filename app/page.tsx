@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
-import type { AnalysisResult, CommitteeStatement, EvidenceItem, ProviderStatus, ResearchResult, SpecialistReview } from "@/lib/types";
+import type { AnalysisResult, CommitteeStatement, EvidenceIntelligence, EvidenceItem, ProviderStatus, ResearchResult, SpecialistReview } from "@/lib/types";
 
 type PartialResult = Partial<AnalysisResult> & { research?: ResearchResult };
 type StageName = "research" | "committee" | "cross-examination" | "chair";
@@ -41,14 +41,25 @@ function EvidenceCard({ evidence }: { evidence: EvidenceItem }) {
       <h3>{evidence.title}</h3>
       <p>{evidence.groundedClaim}</p>
       <div className="evidence-footer"><span className={`strength strength-${evidence.strength.toLowerCase()}`}>{evidence.strength} strength</span><span>{evidence.provider} · {Math.round(evidence.confidence * 100)}%</span></div>
+      <div className="evidence-provenance"><span>{evidence.mergedSourceCount ?? 1} merged source{(evidence.mergedSourceCount ?? 1) === 1 ? "" : "s"}</span><span>{(evidence.supportingProviders ?? [evidence.provider]).join(" + ")}</span></div>
     </a>
   );
+}
+
+function EvidenceIntelligencePanel({ intelligence }: { intelligence: EvidenceIntelligence }) {
+  const quality = intelligence.quality;
+  return <section className="section intelligence-section"><div className="section-heading"><div><p className="eyebrow">Evidence intelligence</p><h2>What the record supports</h2></div><span className="confidence">{quality.confidenceCeiling} confidence ceiling</span></div>
+    <div className="quality-grid"><div><span>Evidence</span><strong>{quality.evidenceCount} items / {quality.sourceCount} sources</strong></div><div><span>Source diversity</span><strong>{quality.providerCount} providers · {quality.independentSourceCount} independent</strong></div><div><span>Average confidence</span><strong>{Math.round(quality.averageConfidence * 100)}%</strong></div><div><span>Freshness</span><strong>{quality.freshness}</strong></div></div>
+    <div className="customer-signal"><span>Customer voice signal</span><strong>{intelligence.customerVoice.status}</strong><p>{intelligence.customerVoice.discussionCount} attributable discussion source{intelligence.customerVoice.discussionCount === 1 ? "" : "s"} · {intelligence.customerVoice.providerCount} provider{intelligence.customerVoice.providerCount === 1 ? "" : "s"}{intelligence.customerVoice.averageConfidence !== null ? ` · ${Math.round(intelligence.customerVoice.averageConfidence * 100)}% average confidence` : ""}</p></div>
+    {intelligence.claims.length > 0 && <div className="claim-grid">{intelligence.claims.map((claim) => <article className="claim-card" key={claim.id}><div className="claim-topline"><span>{claim.id} · {claim.category}</span><span>{claim.verification}</span></div><Statement statement={claim.claim} /><div className="inference-chain"><div><span>Business implication</span><Statement statement={claim.businessImplication} /></div><div><span>Investment implication</span><Statement statement={claim.investmentImplication} /></div></div><p className="claim-meta">Weight {Math.round(claim.evidenceWeight * 100)}% · {claim.providerAgreement} agreement · Supports {claim.supportingEvidenceIds.join(", ")}</p></article>)}</div>}
+    {intelligence.conflicts.length > 0 && <div className="conflict-list"><span>Evidence conflicts</span>{intelligence.conflicts.map((conflict) => <p key={conflict.claimId}>{conflict.claim} <b>Supported by {conflict.supportingEvidenceIds.join(", ")}; challenged by {conflict.contradictingEvidenceIds.join(", ")}.</b></p>)}</div>}
+  </section>;
 }
 
 function ReviewCard({ review, active }: { review: SpecialistReview; active: boolean }) {
   return (
     <article className={`review-card ${active ? "review-card-active" : ""}`}>
-      <div className="review-heading"><span className="review-orb" /><div><p>{active ? "Speaking now" : "Committee member"}</p><h3>{review.role}</h3></div></div>
+      <div className="review-heading"><span className="review-orb" /><div><p>{active ? "Speaking now" : "Committee member"}</p><h3>{review.role}</h3></div>{review.stance && <span className="review-stance">{review.stance}</span>}</div>
       <Statement statement={review.position} />
       {review.supportingPoints.slice(0, 2).map((point, index) => <Statement key={index} statement={point} />)}
       {review.openQuestions.length > 0 && <p className="open-question">Open question: {review.openQuestions[0]}</p>}
@@ -120,6 +131,7 @@ export default function Home() {
             setResult((current) => ({ ...current, research }));
             setProviders(research.providerStatuses);
           }
+          if (eventData.type === "intelligence") setResult((current) => ({ ...current, intelligence: eventData.payload as EvidenceIntelligence }));
           if (eventData.type === "review") {
             const review = eventData.payload as SpecialistReview;
             setActiveRole(review.role);
@@ -165,12 +177,14 @@ export default function Home() {
 
       {result?.research && <section className="section dossier"><div className="section-heading"><div><p className="eyebrow">Evidence dossier</p><h2>{result.research.entityLabel}</h2></div><div className="dossier-meta"><span className={`status-tag status-${result.research.status.toLowerCase()}`}>{result.research.status} evidence</span>{result.metadata && <span className={`run-source run-source-${result.metadata.source}`}>{result.metadata.source.replace("-", " ")}</span>}</div></div><p className="research-summary">{result.research.summary}</p>{result.warnings && result.warnings.length > 0 && <p className="committee-notice">{result.warnings.join(" ")}</p>}<div className="evidence-grid">{result.research.evidence.map((evidence) => <EvidenceCard key={evidence.id} evidence={evidence} />)}</div>{result.research.evidence.length === 0 && <div className="empty-state">No attributable public sources were returned. The Chair will limit the assessment rather than invent evidence.</div>}</section>}
 
-      {result?.reviews && result.reviews.length > 0 && <section className="section"><div className="section-heading"><div><p className="eyebrow">Independent positions</p><h2>The committee takes a view</h2></div><p className="section-aside">Every member received the same evidence dossier.</p></div><div className="reviews-grid">{result.reviews.map((review) => <ReviewCard active={activeRole === review.role} key={review.role} review={review} />)}</div></section>}
+      {result?.intelligence && <EvidenceIntelligencePanel intelligence={result.intelligence} />}
+
+      {result?.reviews && result.reviews.length > 0 && <section className="section"><div className="section-heading"><div><p className="eyebrow">Independent positions</p><h2>The committee takes a view</h2></div><p className="section-aside">{result.consensus ? `${result.consensus.agreement}% leading-stance agreement. ${result.consensus.primaryTension}` : "Every member received the same evidence dossier."}</p></div><div className="reviews-grid">{result.reviews.map((review) => <ReviewCard active={activeRole === review.role} key={review.role} review={review} />)}</div></section>}
 
       {result?.trace && <section className="section trace-section"><div className="section-heading"><div><p className="eyebrow">Decision trace</p><h2>The claim is challenged</h2></div><span className={`outcome outcome-${result.trace.outcome.toLowerCase()}`}>{result.trace.outcome}</span></div><div className="trace-flow"><div><p>{result.trace.claimant}</p><Statement statement={result.trace.claim} /></div><div><p>{result.trace.challenger}</p><Statement statement={result.trace.challenge} /></div><div><p>{result.trace.responder}</p><Statement statement={result.trace.response} /></div></div><div className="evidence-review"><span>Evidence review</span><p>{result.trace.evidenceReview}</p><strong>{result.trace.verdictEffect} the committee thesis</strong></div></section>}
 
-      {result?.chair && <section className="section verdict-section"><div className="verdict-card"><div className="verdict-top"><div><p className="eyebrow">Committee verdict</p><h2>{result.chair.verdict}</h2></div><span className="confidence">{result.chair.confidence} confidence</span></div><p className="confidence-rationale">{result.chair.confidenceRationale}</p><div className="verdict-rationale">{result.chair.rationale.map((item, index) => <Statement key={index} statement={item} />)}</div><div className="dissent"><span>Preserved dissent</span><p>{result.chair.dissent}</p></div></div>
-        {result.coverage && <aside className="coverage-card"><p className="eyebrow">Evidence coverage</p><h3>{coveredCount} of 6 areas covered</h3><div className="coverage-bar"><span style={{ width: `${(coveredCount / 6) * 100}%` }} /></div>{result.coverage.map((item) => <div className="coverage-row" key={item.area}><span>{item.area}</span><b className={`coverage-${item.status.toLowerCase()}`}>{item.status}</b></div>)}</aside>}
+      {result?.chair && <section className="section verdict-section"><div className="verdict-card"><div className="verdict-top"><div><p className="eyebrow">Committee verdict</p><h2>{result.chair.verdict}</h2></div><span className="confidence">{result.chair.confidence} confidence</span></div><p className="confidence-rationale">{result.chair.confidenceRationale}</p><div className="verdict-rationale">{result.chair.rationale.map((item, index) => <Statement key={index} statement={item} />)}</div>{result.chair.decisionBasis && <div className="decision-basis"><span>Decision basis</span><p><b>Evidence:</b> {result.chair.decisionBasis.evidenceStrength}</p><p><b>Consensus:</b> {result.chair.decisionBasis.specialistConsensus}</p><p><b>Uncertainty:</b> {result.chair.decisionBasis.remainingUncertainty}</p></div>}<div className="dissent"><span>Preserved dissent</span><p>{result.chair.dissent}</p></div></div>
+        {result.coverage && <aside className="coverage-card"><p className="eyebrow">Evidence coverage</p><h3>{coveredCount} of 6 areas covered</h3><div className="coverage-bar"><span style={{ width: `${(coveredCount / 6) * 100}%` }} /></div>{result.coverage.map((item) => <div className="coverage-row" key={item.area}><span>{item.area}{item.metrics && <small>{item.metrics.sourceCount} sources · {item.metrics.providerCount} providers · {item.metrics.averageConfidence === null ? "—" : `${Math.round(item.metrics.averageConfidence * 100)}%`}</small>}</span><b className={`coverage-${item.status.toLowerCase()}`}>{item.status}</b></div>)}</aside>}
       </section>}
 
       <footer>Venture Jury is a public-information research copilot, not investment advice.</footer>

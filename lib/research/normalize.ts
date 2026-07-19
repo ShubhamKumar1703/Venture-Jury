@@ -96,7 +96,11 @@ export function normalizeEvidence(candidates: EvidenceCandidate[], input: Startu
 
   const urlMerged = [...byUrl.values()].map((group) => {
     const primary = choosePrimary(group);
-    return { primary, relatedUrls: [...new Set(group.map((item) => item.url))] };
+    return {
+      primary,
+      relatedUrls: [...new Set(group.map((item) => item.url))],
+      supportingProviders: [...new Set(group.map((item) => item.provider))],
+    };
   });
   const byTitle = new Map<string, typeof urlMerged>();
   for (const item of urlMerged) {
@@ -109,6 +113,7 @@ export function normalizeEvidence(candidates: EvidenceCandidate[], input: Startu
     .map((group) => {
       const primary = choosePrimary(group.map((item) => item.primary));
       const relatedUrls = [...new Set(group.flatMap((item) => item.relatedUrls))];
+      const supportingProviders = [...new Set(group.flatMap((item) => item.supportingProviders))];
       const type = sourceType(primary, domain);
       const value = confidence(primary, type);
       const [evidenceStrength, strengthRationale] = strength(value, type);
@@ -125,6 +130,8 @@ export function normalizeEvidence(candidates: EvidenceCandidate[], input: Startu
         strength: evidenceStrength,
         strengthRationale,
         relatedUrls: relatedUrls.length > 1 ? relatedUrls : undefined,
+        supportingProviders,
+        mergedSourceCount: relatedUrls.length,
       };
     })
     .sort((left, right) => {

@@ -30,6 +30,58 @@ export interface EvidenceItem {
   strengthRationale: string;
   groundedClaim: string;
   relatedUrls?: string[];
+  supportingProviders?: EvidenceProvider[];
+  mergedSourceCount?: number;
+}
+
+export type VerificationStatus = "Corroborated" | "Single source" | "Conflicted" | "Insufficient";
+export type ProviderAgreement = "None" | "Single-provider" | "Multi-provider";
+
+export interface VerifiedClaim {
+  id: string;
+  category: EvidenceCategory;
+  claim: CommitteeStatement;
+  businessImplication: CommitteeStatement;
+  investmentImplication: CommitteeStatement;
+  supportingEvidenceIds: string[];
+  contradictingEvidenceIds: string[];
+  verification: VerificationStatus;
+  evidenceWeight: number;
+  providerAgreement: ProviderAgreement;
+}
+
+export interface EvidenceConflict {
+  claimId: string;
+  claim: string;
+  supportingEvidenceIds: string[];
+  contradictingEvidenceIds: string[];
+}
+
+export interface EvidenceQuality {
+  evidenceCount: number;
+  sourceCount: number;
+  providerCount: number;
+  averageConfidence: number;
+  independentSourceCount: number;
+  conflictCount: number;
+  freshness: "High" | "Medium" | "Low" | "Unknown";
+  confidenceCeiling: Confidence;
+}
+
+export interface CustomerVoiceSignal {
+  status: "Absent" | "Sparse" | "Positive" | "Negative" | "Mixed" | "Polarized" | "Neutral";
+  discussionCount: number;
+  providerCount: number;
+  averageConfidence: number | null;
+  evidenceIds: string[];
+}
+
+export interface EvidenceIntelligence {
+  claims: VerifiedClaim[];
+  conflicts: EvidenceConflict[];
+  quality: EvidenceQuality;
+  customerVoice: CustomerVoiceSignal;
+  warnings: string[];
 }
 
 export interface ProviderStatus {
@@ -59,6 +111,7 @@ export interface CommitteeStatement {
 
 export interface SpecialistReview {
   role: "Market Analyst" | "Customer Voice Analyst" | "Business Analyst" | "Risk Partner";
+  stance?: "Supportive" | "Cautious" | "Critical" | "Undetermined";
   position: CommitteeStatement;
   supportingPoints: CommitteeStatement[];
   openQuestions: string[];
@@ -80,6 +133,21 @@ export interface CoverageItem {
   area: "Market" | "Customer voice" | "Business" | "Competition" | "Financial" | "Legal / regulatory";
   status: "Covered" | "Limited" | "Missing";
   rationale: string;
+  metrics?: {
+    evidenceCount: number;
+    sourceCount: number;
+    providerCount: number;
+    averageConfidence: number | null;
+  };
+}
+
+export interface CommitteeConsensus {
+  agreement: number;
+  supportive: number;
+  cautious: number;
+  critical: number;
+  undetermined: number;
+  primaryTension: string;
 }
 
 export interface ChairVerdict {
@@ -89,6 +157,11 @@ export interface ChairVerdict {
   rationale: CommitteeStatement[];
   dissent: string;
   nextQuestions: string[];
+  decisionBasis?: {
+    evidenceStrength: string;
+    specialistConsensus: string;
+    remainingUncertainty: string;
+  };
 }
 
 export interface RunMetadata {
@@ -99,9 +172,11 @@ export interface RunMetadata {
 
 export interface AnalysisResult {
   research: ResearchResult;
+  intelligence?: EvidenceIntelligence;
   reviews: SpecialistReview[];
   trace: DecisionTrace | null;
   coverage: CoverageItem[];
+  consensus?: CommitteeConsensus;
   chair: ChairVerdict;
   warnings: string[];
   metadata: RunMetadata;

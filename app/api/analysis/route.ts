@@ -1,0 +1,127 @@
+import { runCommittee, unavailableVerdict } from "@/lib/committee";
+import { loadMatchingFixture } from "@/lib/fixture";
+import { GeminiError, researchStartup } from "@/lib/gemini";
+import type { AnalysisResult, CoverageItem, ResearchResult, RunMetadata, StartupInput } from "@/lib/types";
+
+export const runtime = "nodejs";
+
+const EMPTY_COVERAGE: CoverageItem[] = [
+  "Market", "Customer voice", "Business", "Competition", "Financial", "Legal / regulatory",
+].map((area) => ({ area: area as CoverageItem["area"], status: "Missing", rationale: "Live public research was unavailable." }));
+const CACHE_TTL_MS = 45 * 60 * 1000;
+const researchCache = new Map<string, { research: ResearchResult; retrievedAt: string; expiresAt: number }>();
+const analysisCache = new Map<string, { analysis: AnalysisResult; expiresAt: number }>();
+
+function validInput(value: unknown): StartupInput | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  const startup = typeof record.startup === "string" ? record.startup.trim() : "";
+  const website = typeof record.website === "string" ? record.website.trim() : "";
+  const context = typeof record.context === "string" ? record.context.trim() : "";
+  if (!startup && !website && !context) return null;
+  return { startup: startup || context || website, website: website || undefined, context: context || undefined };
+}
+
+function unavailableResearch(input: StartupInput, detail: string): ResearchResult {
+  return { entityLabel: input.startup, status: "Unavailable", summary: detail, evidence: [] };
+}
+
+function cacheKey(input: StartupInput) {
+  return JSON.stringify({
+    startup: input.startup.trim().toLowerCase(),
+    website: input.website?.trim().toLowerCase() ?? "",
+    context: input.context?.trim().toLowerCase() ?? "",
+  });
+}
+
+function reasoningProvider(): RunMetadata["reasoningProvider"] {
+  return process.env.REASONING_PROVIDER === "groq" ? "groq" : "gemini";
+}
+
+function unavailableMessage(error: unknown) {
+  if (error instanceof GeminiError && error.status === 429) {
+    return `Live research is temporarily rate-limited. Retry${error.retryAfterSeconds ? ` in about ${error.retryAfterSeconds} seconds` : " in a few minutes"}.`;
+  }
+  return error instanceof Error ? error.message : "Venture Jury could not complete live research.";
+}
+
+export async function POST(request: Request) {
+  const input = validInput(await request.json().catch(() => null));
+  if (!input) return Response.json({ error: "Enter a startup name, public URL, or concise concept." }, { status: 400 });
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (type: string, payload: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type, payload })}\n\n`));
+      try {
+        const fixture = await loadMatchingFixture(input);
+        if (fixture) {
+          const analysis = { ...fixture, metadata: { ...fixture.metadata, source: "fixture" as const, reasoningProvider: reasoningProvider() } };
+          send("status", { label: "Development fixture replaying an explicitly recorded committee session." });
+          send("research", analysis.research);
+          send("committee", analysis.reviews);
+          if (analysis.trace) send("trace", analysis.trace);
+          send("complete", analysis);
+          return;
+        }
+
+        const key = cacheKey(input);
+        const now = Date.now();
+        const cachedAnalysis = analysisCache.get(key);
+        if (cachedAnalysis && cachedAnalysis.expiresAt > now) {
+          const analysis = { ...cachedAnalysis.analysis, metadata: { ...cachedAnalysis.analysis.metadata, source: "cached-analysis" as const } };
+          send("status", { label: "Replaying a source-checked cached committee session." });
+          send("research", analysis.research);
+          send("committee", analysis.reviews);
+          if (analysis.trace) send("trace", analysis.trace);
+          send("complete", analysis);
+          return;
+        }
+
+        send("status", { label: "Research Coordinator is resolving the startup and gathering public evidence." });
+        const cachedResearch = researchCache.get(key);
+        const hasCachedResearch = Boolean(cachedResearch && cachedResearch.expiresAt > now);
+        const research = hasCachedResearch ? cachedResearch!.research : await researchStartup(input);
+        const researchRetrievedAt = hasCachedResearch ? cachedResearch!.retrievedAt : new Date().toISOString();
+        if (!hasCachedResearch) researchCache.set(key, { research, retrievedAt: researchRetrievedAt, expiresAt: now + CACHE_TTL_MS });
+        send("research", research);
+
+        send("status", { label: hasCachedResearch ? "Reusing source-checked research; the committee is independently reviewing the dossier." : "The committee is independently reviewing the shared evidence dossier." });
+        const committee = await runCommittee(research);
+        send("committee", committee.reviews);
+
+        if (committee.trace) {
+          send("status", { label: "Risk is challenging a material claim and the evidence is being reviewed." });
+          send("trace", committee.trace);
+        }
+        if (committee.warnings.length > 0) send("status", { label: committee.warnings.join(" ") });
+
+        send("status", { label: "The Chair is issuing an evidence-linked verdict." });
+        const analysis: AnalysisResult = {
+          research,
+          ...committee,
+          metadata: { source: hasCachedResearch ? "cached-research" : "live", reasoningProvider: reasoningProvider(), researchRetrievedAt },
+        };
+        if (committee.warnings.length === 0) analysisCache.set(key, { analysis, expiresAt: now + CACHE_TTL_MS });
+        send("complete", analysis);
+      } catch (error) {
+        const fixtureMode = process.env.VENTURE_JURY_MODE === "fixture";
+        const message = unavailableMessage(error);
+        const research = unavailableResearch(input, message);
+        send("research", research);
+        send("complete", {
+          research,
+          reviews: [],
+          trace: null,
+          coverage: EMPTY_COVERAGE,
+          chair: unavailableVerdict(research, message),
+          warnings: [fixtureMode ? "Development fixture replay was unavailable, so the committee was not convened." : "Live research was unavailable, so the committee was not convened."],
+          metadata: { source: fixtureMode ? "fixture" : "live", reasoningProvider: reasoningProvider(), researchRetrievedAt: new Date().toISOString() },
+        });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+}

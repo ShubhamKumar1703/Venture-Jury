@@ -1,0 +1,124 @@
+"use client";
+
+import { FormEvent, useMemo, useState } from "react";
+import type { AnalysisResult, CommitteeStatement, EvidenceItem, ResearchResult, SpecialistReview } from "@/lib/types";
+
+type PartialResult = Partial<AnalysisResult> & { research?: ResearchResult };
+
+const TYPE_LABEL: Record<CommitteeStatement["type"], string> = {
+  evidence: "Evidence",
+  inference: "Inference",
+  assumption: "Assumption",
+};
+
+function Statement({ statement }: { statement: CommitteeStatement }) {
+  return (
+    <div className="statement">
+      <span className={`type type-${statement.type}`}>{TYPE_LABEL[statement.type]}</span>
+      <p>{statement.text}</p>
+      {statement.evidenceIds.length > 0 && <span className="citations">Based on {statement.evidenceIds.join(", ")}</span>}
+    </div>
+  );
+}
+
+function EvidenceCard({ evidence }: { evidence: EvidenceItem }) {
+  return (
+    <a className="evidence-card" href={evidence.url} target="_blank" rel="noreferrer">
+      <div className="evidence-topline"><span>{evidence.id}</span><span>{evidence.sourceType}</span></div>
+      <h3>{evidence.title}</h3>
+      <p>{evidence.groundedClaim}</p>
+      <div className="evidence-footer"><span className={`strength strength-${evidence.strength.toLowerCase()}`}>{evidence.strength} strength</span><span>Open source ↗</span></div>
+    </a>
+  );
+}
+
+function ReviewCard({ review }: { review: SpecialistReview }) {
+  return (
+    <article className="review-card">
+      <div className="review-heading"><span className="review-orb" /><div><p>Committee member</p><h3>{review.role}</h3></div></div>
+      <Statement statement={review.position} />
+      {review.supportingPoints.slice(0, 2).map((point, index) => <Statement key={index} statement={point} />)}
+      {review.openQuestions.length > 0 && <p className="open-question">Open question: {review.openQuestions[0]}</p>}
+    </article>
+  );
+}
+
+export default function Home() {
+  const [startup, setStartup] = useState("");
+  const [website, setWebsite] = useState("");
+  const [context, setContext] = useState("");
+  const [result, setResult] = useState<PartialResult | null>(null);
+  const [status, setStatus] = useState("Ready when you are.");
+  const [isRunning, setIsRunning] = useState(false);
+  const [error, setError] = useState("");
+
+  const coveredCount = useMemo(() => result?.coverage?.filter((item) => item.status === "Covered").length ?? 0, [result]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setResult(null);
+    setIsRunning(true);
+    try {
+      const response = await fetch("/api/analysis", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ startup, website, context }) });
+      if (!response.ok || !response.body) throw new Error((await response.json().catch(() => ({ error: "Unable to start research." }))).error);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() ?? "";
+        for (const eventText of events) {
+          const line = eventText.split("\n").find((entry) => entry.startsWith("data: "));
+          if (!line) continue;
+          const eventData = JSON.parse(line.slice(6)) as { type: string; payload: unknown };
+          if (eventData.type === "status") setStatus((eventData.payload as { label: string }).label);
+          if (eventData.type === "research") setResult((current) => ({ ...current, research: eventData.payload as ResearchResult }));
+          if (eventData.type === "committee") setResult((current) => ({ ...current, reviews: eventData.payload as SpecialistReview[] }));
+          if (eventData.type === "trace") setResult((current) => ({ ...current, trace: eventData.payload as AnalysisResult["trace"] }));
+          if (eventData.type === "complete") setResult(eventData.payload as AnalysisResult);
+        }
+      }
+      setStatus("Committee session complete.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to run Venture Jury.");
+      setStatus("Research could not be started.");
+    } finally {
+      setIsRunning(false);
+    }
+  }
+
+  return (
+    <main>
+      <nav className="nav"><div className="brand"><span className="brand-mark">V</span><span>Venture Jury</span></div><span className="nav-note">Evidence-grounded investment committee</span></nav>
+      <section className="hero"><div className="eyebrow">Public-information diligence, reimagined</div><h1>Bring your startup<br />before the committee.</h1><p>Live research. Intelligent disagreement. A verdict that shows its work.</p></section>
+
+      <section className="intake-wrap">
+        <form className="intake" onSubmit={submit}>
+          <div className="intake-header"><div><p className="eyebrow">Committee intake</p><h2>What should the Jury examine?</h2></div><span className="live-dot">LIVE RESEARCH</span></div>
+          <label>Startup or concept<input value={startup} onChange={(event) => setStartup(event.target.value)} placeholder="e.g. AI travel planner for business teams" /></label>
+          <div className="field-row"><label>Public website <span>optional</span><input value={website} onChange={(event) => setWebsite(event.target.value)} placeholder="https://example.com" /></label><label>Context <span>optional</span><input value={context} onChange={(event) => setContext(event.target.value)} placeholder="Market, stage, or question" /></label></div>
+          <div className="intake-footer"><p>We use public web information only. Unsupported claims stay labeled as assumptions.</p><button disabled={isRunning}>{isRunning ? "Convening committee…" : "Convene the Jury"}<span>→</span></button></div>
+          {error && <p className="error-message">{error}</p>}
+        </form>
+      </section>
+
+      {(isRunning || result) && <section className="session-status"><span className={isRunning ? "pulse" : "status-dot"} /><p>{status}</p></section>}
+
+      {result?.research && <section className="section dossier"><div className="section-heading"><div><p className="eyebrow">Evidence dossier</p><h2>{result.research.entityLabel}</h2></div><div className="dossier-meta"><span className={`status-tag status-${result.research.status.toLowerCase()}`}>{result.research.status} evidence</span>{result.metadata && <span className={`run-source run-source-${result.metadata.source}`}>{result.metadata.source.replace("-", " ")}</span>}</div></div><p className="research-summary">{result.research.summary}</p>{result.warnings && result.warnings.length > 0 && <p className="committee-notice">{result.warnings.join(" ")}</p>}<div className="evidence-grid">{result.research.evidence.map((evidence) => <EvidenceCard key={evidence.id} evidence={evidence} />)}</div>{result.research.evidence.length === 0 && <div className="empty-state">No attributable public sources were returned. The Chair will limit the assessment rather than invent evidence.</div>}</section>}
+
+      {result?.reviews && result.reviews.length > 0 && <section className="section"><div className="section-heading"><div><p className="eyebrow">Independent positions</p><h2>The committee takes a view</h2></div><p className="section-aside">Every member received the same evidence dossier.</p></div><div className="reviews-grid">{result.reviews.map((review) => <ReviewCard key={review.role} review={review} />)}</div></section>}
+
+      {result?.trace && <section className="section trace-section"><div className="section-heading"><div><p className="eyebrow">Decision trace</p><h2>The claim is challenged</h2></div><span className={`outcome outcome-${result.trace.outcome.toLowerCase()}`}>{result.trace.outcome}</span></div><div className="trace-flow"><div><p>{result.trace.claimant}</p><Statement statement={result.trace.claim} /></div><div><p>{result.trace.challenger}</p><Statement statement={result.trace.challenge} /></div><div><p>{result.trace.responder}</p><Statement statement={result.trace.response} /></div></div><div className="evidence-review"><span>Evidence review</span><p>{result.trace.evidenceReview}</p><strong>{result.trace.verdictEffect} the committee thesis</strong></div></section>}
+
+      {result?.chair && <section className="section verdict-section"><div className="verdict-card"><div className="verdict-top"><div><p className="eyebrow">Committee verdict</p><h2>{result.chair.verdict}</h2></div><span className="confidence">{result.chair.confidence} confidence</span></div><p className="confidence-rationale">{result.chair.confidenceRationale}</p><div className="verdict-rationale">{result.chair.rationale.map((item, index) => <Statement key={index} statement={item} />)}</div><div className="dissent"><span>Preserved dissent</span><p>{result.chair.dissent}</p></div></div>
+        {result.coverage && <aside className="coverage-card"><p className="eyebrow">Evidence coverage</p><h3>{coveredCount} of 6 areas covered</h3><div className="coverage-bar"><span style={{ width: `${(coveredCount / 6) * 100}%` }} /></div>{result.coverage.map((item) => <div className="coverage-row" key={item.area}><span>{item.area}</span><b className={`coverage-${item.status.toLowerCase()}`}>{item.status}</b></div>)}</aside>}
+      </section>}
+
+      <footer>Venture Jury is a public-information research copilot, not investment advice.</footer>
+    </main>
+  );
+}

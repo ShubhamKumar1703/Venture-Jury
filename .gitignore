@@ -1,0 +1,13 @@
+# Local environment secrets
+.env
+.env.*
+!.env.example
+
+# Generated application output
+.next
+.next-*
+node_modules
+*.tsbuildinfo
+
+# Locally recorded live sessions for development fixture replay
+fixtures/recorded-analysis.json

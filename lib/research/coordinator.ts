@@ -50,8 +50,9 @@ async function runProvider(provider: ResearchProvider, input: StartupInput): Pro
   }
 }
 
-function statuses(results: ProviderResearchResult[]): ProviderStatus[] {
-  return results.map(({ provider, state, candidates, detail, failure }) => ({
+export function providerStatus(result: ProviderResearchResult): ProviderStatus {
+  const { provider, state, candidates, detail, failure } = result;
+  return {
     provider,
     state,
     resultCount: candidates.length,
@@ -59,7 +60,11 @@ function statuses(results: ProviderResearchResult[]): ProviderStatus[] {
     httpStatus: failure?.httpStatus,
     errorType: failure?.errorType,
     errorMessage: failure?.errorMessage,
-  }));
+  };
+}
+
+function statuses(results: ProviderResearchResult[]): ProviderStatus[] {
+  return results.map(providerStatus);
 }
 
 function logProviderStatuses(items: ProviderStatus[]) {
@@ -77,8 +82,20 @@ function fallbackSummary(evidenceCount: number, providerStatuses: ProviderStatus
   return `The Research Coordinator merged ${evidenceCount} attributable public sources from ${available.join(", ") || "the available providers"}.`;
 }
 
-export async function coordinateResearch(input: StartupInput, providers: ResearchProvider[] = defaultProviders): Promise<ResearchResult> {
-  const results = await Promise.all(providers.map((provider) => runProvider(provider, input)));
+export interface ResearchProgress {
+  onProviderComplete?: (status: ProviderStatus) => void;
+}
+
+export async function coordinateResearch(
+  input: StartupInput,
+  providers: ResearchProvider[] = defaultProviders,
+  progress?: ResearchProgress,
+): Promise<ResearchResult> {
+  const results = await Promise.all(providers.map(async (provider) => {
+    const result = await runProvider(provider, input);
+    progress?.onProviderComplete?.(providerStatus(result));
+    return result;
+  }));
   const providerStatuses = statuses(results);
   logProviderStatuses(providerStatuses);
 
@@ -98,6 +115,6 @@ export async function coordinateResearch(input: StartupInput, providers: Researc
   };
 }
 
-export async function researchStartup(input: StartupInput): Promise<ResearchResult> {
-  return coordinateResearch(input);
+export async function researchStartup(input: StartupInput, progress?: ResearchProgress): Promise<ResearchResult> {
+  return coordinateResearch(input, defaultProviders, progress);
 }

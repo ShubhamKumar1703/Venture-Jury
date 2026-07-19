@@ -6,6 +6,9 @@ import type { AnalysisResult, CoverageItem, ResearchResult, RunMetadata, Startup
 
 export const runtime = "nodejs";
 
+type StageName = "research" | "committee" | "cross-examination" | "chair";
+type StageState = "active" | "complete" | "limited";
+
 const EMPTY_COVERAGE: CoverageItem[] = [
   "Market", "Customer voice", "Business", "Competition", "Financial", "Legal / regulatory",
 ].map((area) => ({ area: area as CoverageItem["area"], status: "Missing", rationale: "Live public research was unavailable." }));
@@ -61,15 +64,30 @@ export async function POST(request: Request) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (type: string, payload: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type, payload })}\n\n`));
+      const sendStage = (stage: StageName, state: StageState, label: string) => send("stage", { stage, state, label });
+      const replayAnalysis = (analysis: AnalysisResult) => {
+        sendStage("research", "active", "Evidence dossier is being replayed.");
+        analysis.research.providerStatuses.forEach((provider) => send("provider", provider));
+        send("research", analysis.research);
+        sendStage("research", "complete", "Evidence dossier ready.");
+        sendStage("committee", "active", "The committee is replaying its recorded positions.");
+        analysis.reviews.forEach((review) => send("review", review));
+        sendStage("committee", "complete", "Committee positions ready.");
+        if (analysis.trace) {
+          sendStage("cross-examination", "active", "The material claim is being challenged.");
+          send("trace", analysis.trace);
+          sendStage("cross-examination", "complete", "Evidence review complete.");
+        }
+        sendStage("chair", "active", "The Chair is reviewing the record.");
+        sendStage("chair", "complete", "The Chair has concluded.");
+        send("complete", analysis);
+      };
       try {
         const fixture = await loadMatchingFixture(input);
         if (fixture) {
           const analysis = { ...fixture, metadata: { ...fixture.metadata, source: "fixture" as const, reasoningProvider: reasoningProvider() } };
           send("status", { label: "Development fixture replaying an explicitly recorded committee session." });
-          send("research", analysis.research);
-          send("committee", analysis.reviews);
-          if (analysis.trace) send("trace", analysis.trace);
-          send("complete", analysis);
+          replayAnalysis(analysis);
           return;
         }
 
@@ -79,32 +97,46 @@ export async function POST(request: Request) {
         if (cachedAnalysis && cachedAnalysis.expiresAt > now) {
           const analysis = { ...cachedAnalysis.analysis, metadata: { ...cachedAnalysis.analysis.metadata, source: "cached-analysis" as const } };
           send("status", { label: "Replaying a source-checked cached committee session." });
-          send("research", analysis.research);
-          send("committee", analysis.reviews);
-          if (analysis.trace) send("trace", analysis.trace);
-          send("complete", analysis);
+          replayAnalysis(analysis);
           return;
         }
 
         send("status", { label: "Research Coordinator is resolving the startup and gathering public evidence." });
+        sendStage("research", "active", "Research providers are gathering public evidence.");
         const cachedResearch = researchCache.get(key);
         const hasCachedResearch = Boolean(cachedResearch && cachedResearch.expiresAt > now);
-        const research = hasCachedResearch ? cachedResearch!.research : await researchStartup(input);
+        const research = hasCachedResearch
+          ? cachedResearch!.research
+          : await researchStartup(input, { onProviderComplete: (provider) => send("provider", provider) });
         const researchRetrievedAt = hasCachedResearch ? cachedResearch!.retrievedAt : new Date().toISOString();
+        if (hasCachedResearch) research.providerStatuses.forEach((provider) => send("provider", provider));
         if (!hasCachedResearch) researchCache.set(key, { research, retrievedAt: researchRetrievedAt, expiresAt: now + CACHE_TTL_MS });
         send("research", research);
+        sendStage("research", research.status === "Unavailable" ? "limited" : "complete", research.status === "Unavailable" ? "Public evidence is unavailable." : "Evidence dossier is ready for review.");
 
         send("status", { label: hasCachedResearch ? "Reusing source-checked research; the committee is independently reviewing the dossier." : "The committee is independently reviewing the shared evidence dossier." });
-        const committee = await runCommittee(research);
-        send("committee", committee.reviews);
-
-        if (committee.trace) {
-          send("status", { label: "Risk is challenging a material claim and the evidence is being reviewed." });
-          send("trace", committee.trace);
-        }
+        sendStage("committee", "active", "Specialists are forming independent evidence-bound positions.");
+        let traceWasStreamed = false;
+        const committee = await runCommittee(research, {
+          onReviewComplete: (review) => {
+            send("review", review);
+            send("status", { label: `${review.role} has entered a position.` });
+          },
+          onTraceComplete: (trace) => {
+            traceWasStreamed = true;
+            sendStage("cross-examination", "active", "Risk is challenging a material claim.");
+            send("trace", trace);
+          },
+          onTraceUnavailable: () => sendStage("cross-examination", "limited", "Cross-examination could not be completed."),
+          onChairStart: () => {
+            sendStage("committee", "complete", "The committee record is complete.");
+            if (traceWasStreamed) sendStage("cross-examination", "complete", "Evidence review is complete.");
+            sendStage("chair", "active", "The Chair is weighing the evidence and dissent.");
+            send("status", { label: "The Chair is issuing an evidence-linked verdict." });
+          },
+        });
         if (committee.warnings.length > 0) send("status", { label: committee.warnings.join(" ") });
 
-        send("status", { label: "The Chair is issuing an evidence-linked verdict." });
         const analysis: AnalysisResult = {
           research,
           ...committee,
@@ -112,12 +144,15 @@ export async function POST(request: Request) {
         };
         if (committee.warnings.length === 0) analysisCache.set(key, { analysis, expiresAt: now + CACHE_TTL_MS });
         await recordLiveFixture(input, analysis);
+        sendStage("chair", "complete", "The Chair has concluded.");
         send("complete", analysis);
       } catch (error) {
         const fixtureMode = process.env.VENTURE_JURY_MODE === "fixture";
         const message = unavailableMessage(error);
         const research = unavailableResearch(input, message);
         send("research", research);
+        sendStage("research", "limited", "Research could not be completed.");
+        sendStage("chair", "limited", "The Chair cannot convene without public evidence.");
         send("complete", {
           research,
           reviews: [],

@@ -23,6 +23,13 @@ const ROLE_INSTRUCTIONS = {
 type SpecialistRole = keyof typeof ROLE_INSTRUCTIONS;
 const ROLES = Object.keys(ROLE_INSTRUCTIONS) as SpecialistRole[];
 
+export interface CommitteeProgress {
+  onReviewComplete?: (review: SpecialistReview) => void;
+  onTraceComplete?: (trace: DecisionTrace) => void;
+  onTraceUnavailable?: () => void;
+  onChairStart?: () => void;
+}
+
 function dossier(research: ResearchResult): string {
   return JSON.stringify({
     entity: research.entityLabel,
@@ -190,12 +197,14 @@ function committeeFallback(detail: string): ChairVerdict {
   };
 }
 
-export async function runCommittee(research: ResearchResult) {
+export async function runCommittee(research: ResearchResult, progress?: CommitteeProgress) {
   const allowedIds = new Set(research.evidence.map((item) => item.id));
   const settledReviews: PromiseSettledResult<SpecialistReview>[] = [];
   for (const role of ROLES) {
     try {
-      settledReviews.push({ status: "fulfilled", value: await retryOnce(() => specialistReview(role, research, allowedIds)) });
+      const review = await retryOnce(() => specialistReview(role, research, allowedIds));
+      settledReviews.push({ status: "fulfilled", value: review });
+      progress?.onReviewComplete?.(review);
     } catch (reasoningError) {
       settledReviews.push({ status: "rejected", reason: reasoningError });
     }
@@ -213,17 +222,21 @@ export async function runCommittee(research: ResearchResult) {
   if (reviews.length >= 2) {
     try {
       trace = await retryOnce(() => crossExamine(research, reviews, allowedIds));
+      progress?.onTraceComplete?.(trace);
     } catch (error) {
+      progress?.onTraceUnavailable?.();
       const retryDetail = error instanceof ReasoningError && error.status === 429
         ? " The provider was rate-limited and was not immediately retried."
         : "";
       warnings.push(`Cross-examination was unavailable; the Chair will disclose the missing debate stage.${retryDetail}`);
     }
   } else {
+    progress?.onTraceUnavailable?.();
     warnings.push("Too few specialist reviews completed to conduct a valid cross-examination.");
   }
 
   try {
+    progress?.onChairStart?.();
     const chair = await retryOnce(() => chairVerdict(research, reviews, trace, evidenceCoverage, allowedIds));
     return { reviews, trace, coverage: evidenceCoverage, chair, warnings };
   } catch (error) {

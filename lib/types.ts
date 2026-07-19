@@ -5,6 +5,10 @@ export type Verdict = "Invest" | "Watch" | "Pass" | "Insufficient evidence";
 export type Confidence = "High" | "Medium" | "Low" | "Unavailable";
 export type TraceOutcome = "Accepted" | "Modified" | "Rejected" | "Unresolved";
 export type RunSource = "live" | "cached-research" | "cached-analysis" | "fixture";
+export type EvidenceProvider = "Gemini" | "Tavily" | "Reddit";
+export type EvidenceCategory = "Company" | "Market" | "Competition" | "Customer voice" | "Technology" | "Other";
+export type ProviderState = "success" | "failed" | "skipped";
+export type ProviderFailureType = "rate_limit" | "authentication" | "server" | "timeout" | "unknown";
 
 export interface StartupInput {
   startup: string;
@@ -15,11 +19,27 @@ export interface StartupInput {
 export interface EvidenceItem {
   id: string;
   title: string;
+  summary: string;
   url: string;
+  provider: EvidenceProvider;
   sourceType: "Official" | "News" | "Customer voice" | "Review" | "Market research" | "Other";
+  publishedDate: string | null;
+  confidence: number;
+  category: EvidenceCategory;
   strength: EvidenceStrength;
   strengthRationale: string;
   groundedClaim: string;
+  relatedUrls?: string[];
+}
+
+export interface ProviderStatus {
+  provider: EvidenceProvider;
+  state: ProviderState;
+  resultCount: number;
+  detail?: string;
+  httpStatus?: number;
+  errorType?: ProviderFailureType;
+  errorMessage?: string;
 }
 
 export interface ResearchResult {
@@ -27,6 +47,8 @@ export interface ResearchResult {
   status: EvidenceStatus;
   summary: string;
   evidence: EvidenceItem[];
+  providerStatuses: ProviderStatus[];
+  customerVoiceStatus: "Available" | "Insufficient";
 }
 
 export interface CommitteeStatement {

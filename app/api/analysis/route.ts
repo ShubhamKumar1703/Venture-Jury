@@ -1,6 +1,7 @@
 import { runCommittee, unavailableVerdict } from "@/lib/committee";
-import { loadMatchingFixture } from "@/lib/fixture";
-import { GeminiError, researchStartup } from "@/lib/gemini";
+import { loadMatchingFixture, recordLiveFixture } from "@/lib/fixture";
+import { GeminiError } from "@/lib/gemini";
+import { researchStartup } from "@/lib/research/coordinator";
 import type { AnalysisResult, CoverageItem, ResearchResult, RunMetadata, StartupInput } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -23,7 +24,14 @@ function validInput(value: unknown): StartupInput | null {
 }
 
 function unavailableResearch(input: StartupInput, detail: string): ResearchResult {
-  return { entityLabel: input.startup, status: "Unavailable", summary: detail, evidence: [] };
+  return {
+    entityLabel: input.startup,
+    status: "Unavailable",
+    summary: detail,
+    evidence: [],
+    providerStatuses: [],
+    customerVoiceStatus: "Insufficient",
+  };
 }
 
 function cacheKey(input: StartupInput) {
@@ -103,6 +111,7 @@ export async function POST(request: Request) {
           metadata: { source: hasCachedResearch ? "cached-research" : "live", reasoningProvider: reasoningProvider(), researchRetrievedAt },
         };
         if (committee.warnings.length === 0) analysisCache.set(key, { analysis, expiresAt: now + CACHE_TTL_MS });
+        await recordLiveFixture(input, analysis);
         send("complete", analysis);
       } catch (error) {
         const fixtureMode = process.env.VENTURE_JURY_MODE === "fixture";

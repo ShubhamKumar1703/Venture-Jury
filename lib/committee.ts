@@ -90,7 +90,17 @@ function coverage(research: ResearchResult): CoverageItem[] {
   ];
 }
 
+function insufficientCustomerDiscussion(): SpecialistReview {
+  return {
+    role: "Customer Voice Analyst",
+    position: { text: "Insufficient customer discussion.", type: "assumption", evidenceIds: [] },
+    supportingPoints: [],
+    openQuestions: ["What attributable customer discussions or reviews support the problem statement?"],
+  };
+}
+
 async function specialistReview(role: SpecialistRole, research: ResearchResult, allowedIds: Set<string>): Promise<SpecialistReview> {
+  if (role === "Customer Voice Analyst" && research.customerVoiceStatus === "Insufficient") return insufficientCustomerDiscussion();
   const prompt = [
     `You are the ${role} in Venture Jury. ${ROLE_INSTRUCTIONS[role]}`,
     "Use only the supplied evidence dossier. Do not use outside knowledge or invent citations.",

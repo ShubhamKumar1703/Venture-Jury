@@ -219,7 +219,7 @@ export async function buildEvidenceIntelligence(research: ResearchResult): Promi
     "Return JSON only: { claims: [{ category, claim: { text, type, evidenceIds }, businessImplication: { text, type, evidenceIds }, investmentImplication: { text, type, evidenceIds }, supportingEvidenceIds: [string], contradictingEvidenceIds: [string] }] }.",
     `Full evidence dossier: ${fullDossier(research)}`,
   ].join("\n\n");
-  const claims = normalizeClaims(await reason(prompt, 700), research.evidence);
+  const claims = normalizeClaims(await reason(prompt, 450), research.evidence);
   const detectedConflicts = conflicts(claims);
   return {
     claims,

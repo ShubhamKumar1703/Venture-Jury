@@ -1,4 +1,5 @@
 import { baselineEvidenceIntelligence, buildEvidenceIntelligence, evidenceCoverage } from "@/lib/evidence-intelligence";
+import { chairPacket, crossExaminationPacket, specialistPacket, type SpecialistRole } from "@/lib/committee-context";
 import { ReasoningError, reason } from "@/lib/reasoner";
 import type {
   ChairVerdict,
@@ -22,7 +23,6 @@ const ROLE_INSTRUCTIONS = {
   "Risk Partner": "Attack weak evidence, stale sources, execution constraints, competition, and unproven assumptions. Prefer a candid limitation to a polished claim.",
 } as const;
 
-type SpecialistRole = keyof typeof ROLE_INSTRUCTIONS;
 const ROLES = Object.keys(ROLE_INSTRUCTIONS) as SpecialistRole[];
 const STANCES = ["Supportive", "Cautious", "Critical", "Undetermined"] as const;
 
@@ -55,32 +55,6 @@ function statement(value: unknown, allowedIds: Set<string>, fallback: string): C
     : { text: content, type, evidenceIds };
 }
 
-function dossier(research: ResearchResult, intelligence: EvidenceIntelligence): string {
-  return JSON.stringify({
-    entity: research.entityLabel,
-    evidenceStatus: research.status,
-    evidenceQuality: intelligence.quality,
-    customerVoice: intelligence.customerVoice,
-    verifiedClaims: intelligence.claims,
-    conflicts: intelligence.conflicts,
-    evidence: research.evidence.map((item) => ({
-      id: item.id,
-      title: item.title,
-      summary: item.summary,
-      groundedClaim: item.groundedClaim,
-      url: item.url,
-      provider: item.provider,
-      supportingProviders: item.supportingProviders ?? [item.provider],
-      sourceType: item.sourceType,
-      category: item.category,
-      publishedDate: item.publishedDate,
-      confidence: item.confidence,
-      strength: item.strength,
-      relatedUrls: item.relatedUrls ?? [],
-    })),
-  });
-}
-
 function normalizeReview(raw: Record<string, unknown>, role: SpecialistRole, allowedIds: Set<string>): SpecialistReview {
   const points = Array.isArray(raw.supportingPoints) ? raw.supportingPoints : [];
   const stance = STANCES.includes(raw.stance as (typeof STANCES)[number]) ? raw.stance as SpecialistReview["stance"] : "Undetermined";
@@ -107,12 +81,13 @@ async function specialistReview(role: SpecialistRole, research: ResearchResult, 
   if (role === "Customer Voice Analyst" && research.customerVoiceStatus === "Insufficient") return insufficientCustomerDiscussion();
   const prompt = [
     `You are the ${role} in Venture Jury. ${ROLE_INSTRUCTIONS[role]}`,
-    "Use only the supplied full evidence dossier and verified claim map. Weight corroborated, high-confidence, diverse, and recent evidence more heavily. Discount single-source, anecdotal, conflicted, and assumption-based claims.",
+    "Use only the supplied role-specific evidence packet and verified claim map. Weight corroborated, high-confidence, diverse, and recent evidence more heavily. Discount single-source, anecdotal, conflicted, and assumption-based claims.",
+    "If the packet lacks evidence for your responsibility, return an Undetermined stance and explicitly state that evidence is insufficient rather than generalizing from unrelated evidence.",
     "Do not use outside knowledge or invent citations. Every evidence or inference statement requires valid evidence IDs; assumptions require none.",
     "Return JSON only: { stance: Supportive|Cautious|Critical|Undetermined, position: { text, type, evidenceIds }, supportingPoints: [{ text, type, evidenceIds }], openQuestions: [string] }.",
-    `Full evidence dossier: ${dossier(research, intelligence)}`,
+    `Role-specific evidence packet: ${specialistPacket(role, research, intelligence)}`,
   ].join("\n\n");
-  return normalizeReview(await reason(prompt, 620), role, allowedIds);
+  return normalizeReview(await reason(prompt, 350), role, allowedIds);
 }
 
 function selectClaimant(reviews: SpecialistReview[]): SpecialistReview | undefined {
@@ -149,14 +124,15 @@ async function crossExamine(research: ResearchResult, intelligence: EvidenceInte
   const claimantReview = selectClaimant(reviews);
   if (!claimantReview) throw new Error("No non-risk specialist position is available for cross-examination.");
   const claim = claimantReview.position;
+  const evidencePacket = crossExaminationPacket(research, intelligence, claim.evidenceIds);
   const challengePrompt = [
-    "You are the Risk Partner in Venture Jury. Independently challenge the supplied specialist claim using only attributable evidence in the full dossier.",
+    "You are the Risk Partner in Venture Jury. Independently challenge the supplied specialist claim using only attributable evidence in the claim evidence packet.",
     "Do not write a response for the claimant. Return JSON only: { challenge: { text, type, evidenceIds } }. Evidence and inference require valid evidence IDs.",
     `Claimant: ${claimantReview.role}`,
     `Claim under challenge: ${JSON.stringify(claim)}`,
-    `Full evidence dossier: ${dossier(research, intelligence)}`,
+    `Claim evidence packet: ${evidencePacket}`,
   ].join("\n\n");
-  const riskRaw = await reason(challengePrompt, 300);
+  const riskRaw = await reason(challengePrompt, 180);
   const challenge = statement(riskRaw.challenge, allowedIds, "Assumption: The evidence set is incomplete.");
   const responsePrompt = [
     `You are the ${claimantReview.role} in Venture Jury. Respond only to the Risk Partner's challenge of your existing claim.`,
@@ -164,9 +140,9 @@ async function crossExamine(research: ResearchResult, intelligence: EvidenceInte
     "Return JSON only: { response: { text, type, evidenceIds } }. Evidence and inference require valid evidence IDs.",
     `Your original claim: ${JSON.stringify(claim)}`,
     `Risk Partner challenge: ${JSON.stringify(challenge)}`,
-    `Full evidence dossier: ${dossier(research, intelligence)}`,
+    `Claim evidence packet: ${evidencePacket}`,
   ].join("\n\n");
-  const responseRaw = await reason(responsePrompt, 300);
+  const responseRaw = await reason(responsePrompt, 180);
   const response = statement(responseRaw.response, allowedIds, "Assumption: More research is required.");
   return {
     claim,
@@ -208,16 +184,12 @@ async function chairVerdict(
 ): Promise<ChairVerdict> {
   const prompt = [
     "You are the Committee Chair for Venture Jury. Issue an evidence-bound investment-committee decision.",
-    "Use only the full dossier, verified claims, conflicts, evidence quality, specialist positions, trace, coverage, and consensus below. Do not introduce facts. The evidence quality confidence ceiling is binding.",
+    "Use only the Chair evidence packet below. It contains verified claims, traceable evidence metadata, specialist positions, cross-examination, coverage, and consensus; it intentionally excludes raw source summaries. Do not introduce facts. The evidence quality confidence ceiling is binding.",
     "Explain the decision through evidence strength, specialist consensus, and remaining uncertainty. Preserve meaningful dissent and choose Insufficient evidence whenever the record is too thin.",
     "Return JSON only: { verdict, confidence, confidenceRationale, rationale: [{ text, type, evidenceIds }], dissent, nextQuestions, decisionBasis: { evidenceStrength, specialistConsensus, remainingUncertainty } }.",
-    `Full evidence dossier: ${dossier(research, intelligence)}`,
-    `Reviews: ${JSON.stringify(reviews)}`,
-    `Decision trace: ${JSON.stringify(trace)}`,
-    `Evidence coverage: ${JSON.stringify(evidenceCoverage)}`,
-    `Committee consensus: ${JSON.stringify(committeeConsensus)}`,
+    `Chair evidence packet: ${chairPacket(research, intelligence, reviews, trace, evidenceCoverage, committeeConsensus)}`,
   ].join("\n\n");
-  const raw = await reason(prompt, 560);
+  const raw = await reason(prompt, 400);
   const verdicts: Verdict[] = ["Invest", "Watch", "Pass", "Insufficient evidence"];
   const confidences: Confidence[] = ["High", "Medium", "Low", "Unavailable"];
   const rationale = Array.isArray(raw.rationale) ? raw.rationale : [];

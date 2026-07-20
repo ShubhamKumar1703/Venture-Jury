@@ -46,6 +46,15 @@ function cacheKey(input: StartupInput) {
   });
 }
 
+function analysisCacheKey(input: StartupInput) {
+  return JSON.stringify({
+    input: cacheKey(input),
+    reasoningProvider: reasoningProvider(),
+    groqModel: process.env.GROQ_REASONING_MODEL ?? "llama-3.3-70b-versatile",
+    groqFallbackModel: process.env.GROQ_FALLBACK_MODEL ?? "",
+  });
+}
+
 function reasoningProvider(): RunMetadata["reasoningProvider"] {
   return process.env.REASONING_PROVIDER === "groq" ? "groq" : "gemini";
 }
@@ -94,8 +103,9 @@ export async function POST(request: Request) {
         }
 
         const key = cacheKey(input);
+        const analysisKey = analysisCacheKey(input);
         const now = Date.now();
-        const cachedAnalysis = analysisCache.get(key);
+        const cachedAnalysis = analysisCache.get(analysisKey);
         if (cachedAnalysis && cachedAnalysis.expiresAt > now) {
           const analysis = { ...cachedAnalysis.analysis, metadata: { ...cachedAnalysis.analysis.metadata, source: "cached-analysis" as const } };
           send("status", { label: "Replaying a source-checked cached committee session." });
@@ -148,7 +158,7 @@ export async function POST(request: Request) {
           ...committee,
           metadata: { source: hasCachedResearch ? "cached-research" : "live", reasoningProvider: reasoningProvider(), researchRetrievedAt },
         };
-        if (committee.warnings.length === 0) analysisCache.set(key, { analysis, expiresAt: now + CACHE_TTL_MS });
+        if (committee.warnings.length === 0) analysisCache.set(analysisKey, { analysis, expiresAt: now + CACHE_TTL_MS });
         await recordLiveFixture(input, analysis);
         sendStage("chair", "complete", "The Chair has concluded.");
         send("complete", analysis);

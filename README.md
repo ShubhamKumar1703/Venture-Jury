@@ -6,7 +6,7 @@ It is an MVP for OpenAI Build Week—not a trading product, CRM, or autonomous i
 
 ## Current MVP
 
-Phases 0 through 6 are complete.
+Phases 0 through 7 are complete.
 
 ```text
 Startup or concept
@@ -29,13 +29,17 @@ Evidence Intelligence
   `- evidence-quality confidence ceiling
   |
   v
-Market -> Customer Voice -> Business -> Risk
+Role-specific evidence packets
+  |- Market -> market, competition, technology evidence
+  |- Customer Voice -> customer discussion only
+  |- Business -> company and commercial evidence
+  `- Risk -> weak, stale, single-source, and conflicted evidence
   |
   v
 Risk challenge -> claimant response
   |
   v
-Chair verdict, consensus, coverage, and dissent
+Chair synthesis packet -> verdict, consensus, coverage, and dissent
 ```
 
 The browser streams session milestones as they become available: provider outcomes, research dossier, evidence intelligence, each specialist position, the completed challenge exchange, and the Chair's conclusion. Cached and fixture sessions are explicitly labeled as replays.
@@ -45,9 +49,11 @@ The browser streams session milestones as they become available: provider outcom
 - Committee statements are labeled **Evidence**, **Inference**, or **Assumption**.
 - Evidence and inference statements reference dossier evidence IDs; statements without valid IDs are converted to assumptions.
 - The Evidence Verifier creates evidence-linked claim, business-implication, and investment-implication chains.
-- The committee receives the complete normalized dossier, including source summaries, dates when available, confidence, categories, provenance, related URLs, claims, conflicts, and quality signals.
+- Each specialist receives only its role-relevant evidence packet, while preserving source summaries, URLs, dates, confidence, provenance, claims, conflicts, and quality signals where needed.
+- The Chair receives a compact synthesis packet: verified claims, conflicts, evidence index metadata, reviews, trace, coverage, and consensus. Raw source summaries and URLs are not repeated to the Chair.
+- Structured output budgets are intentionally concise: Evidence Verifier 450 tokens, specialists 350, cross-examination turns 180, and Chair 400.
 - Risk challenges an existing specialist claim in a separate reasoning turn; the original claimant responds in a separate turn.
-- The Chair receives the evidence record, claim map, specialist reviews, consensus, cross-examination, coverage, and remaining uncertainty.
+- The Chair receives the verified claim map, compact evidence index, specialist reviews, consensus, cross-examination, coverage, and remaining uncertainty.
 - Chair confidence is capped by the computed evidence-quality ceiling.
 - Sparse, unavailable, or rate-limited research is represented as a limitation rather than fabricated evidence or customer sentiment.
 
@@ -131,7 +137,8 @@ npm run build    # Production build
 | `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | Reddit OAuth customer-voice retrieval | Optional |
 | `REDDIT_USER_AGENT` | Reddit API identification | Optional, recommended with Reddit |
 | `REASONING_PROVIDER` | `gemini` (default) or `groq` | Optional |
-| `GROQ_API_KEY` / `GROQ_REASONING_MODEL` | Optional Groq committee reasoning | Required only for Groq |
+| `GROQ_API_KEY` / `GROQ_REASONING_MODEL` | Optional Groq committee reasoning; Llama is the configured primary model | Required only for Groq |
+| `GROQ_FALLBACK_MODEL` | Optional one-attempt Groq fallback after a failed primary Groq call | Optional |
 | `VENTURE_JURY_MODE` | `live` (default) or development-only `fixture` replay | Optional |
 | `VENTURE_JURY_RECORD_FIXTURE` | Opt-in recording of a real development session | Optional |
 

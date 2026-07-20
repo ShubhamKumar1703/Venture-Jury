@@ -27,6 +27,8 @@ function detailedEvidence(items: EvidenceItem[]) {
     confidence: item.confidence,
     strength: item.strength,
     relatedUrls: item.relatedUrls ?? [],
+    researchQuestionIds: item.researchQuestionIds ?? [],
+    evidenceLevels: item.evidenceLevels ?? [],
   }));
 }
 
@@ -43,9 +45,9 @@ function intersectingConflicts(conflicts: EvidenceConflict[], ids: Set<string>):
 }
 
 function relevantEvidence(role: SpecialistRole, research: ResearchResult, intelligence: EvidenceIntelligence): EvidenceItem[] {
-  if (role === "Market Analyst") return research.evidence.filter((item) => item.category === "Market" || item.category === "Competition" || item.category === "Technology" || item.sourceType === "News" || item.sourceType === "Market research");
-  if (role === "Customer Voice Analyst") return research.evidence.filter((item) => item.category === "Customer voice");
-  if (role === "Business Analyst") return research.evidence.filter((item) => item.category === "Company" || item.sourceType === "Official" || /(revenue|funding|arr|profit|financial|valuation|pricing|customer|traction)/i.test(`${item.title} ${item.groundedClaim}`));
+  if (role === "Market Analyst") return research.evidence.filter((item) => item.researchQuestionIds?.some((id) => id === "market" || id === "competition" || id === "technical") || item.category === "Market" || item.category === "Competition" || item.category === "Technology" || item.sourceType === "News" || item.sourceType === "Market research" || item.sourceType === "Academic");
+  if (role === "Customer Voice Analyst") return research.evidence.filter((item) => item.researchQuestionIds?.includes("customer") || item.category === "Customer voice");
+  if (role === "Business Analyst") return research.evidence.filter((item) => item.researchQuestionIds?.includes("commercial") || item.category === "Company" || item.sourceType === "Official" || /(revenue|funding|arr|profit|financial|valuation|pricing|customer|traction)/i.test(`${item.title} ${item.groundedClaim}`));
 
   const conflictedIds = new Set(intelligence.conflicts.flatMap((conflict) => [...conflict.supportingEvidenceIds, ...conflict.contradictingEvidenceIds]));
   return research.evidence.filter((item) => item.confidence < 0.7 || item.strength === "Low" || isStale(item) || (item.supportingProviders?.length ?? 1) < 2 || conflictedIds.has(item.id));

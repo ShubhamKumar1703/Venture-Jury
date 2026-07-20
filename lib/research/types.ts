@@ -1,4 +1,4 @@
-import type { EvidenceCategory, EvidenceItem, EvidenceProvider, ProviderFailureType, ProviderState, StartupInput } from "@/lib/types";
+import type { EvidenceCategory, EvidenceItem, EvidenceProvider, ProviderDiagnostics, ProviderFailureType, ProviderState, ResearchPlan, ResearchQuestionId, StartupInput } from "@/lib/types";
 
 export interface EvidenceCandidate {
   title: string;
@@ -9,6 +9,8 @@ export interface EvidenceCandidate {
   publishedDate?: string | null;
   confidence?: number;
   category?: EvidenceCategory;
+  originalUrl?: string;
+  researchQuestionIds?: ResearchQuestionId[];
 }
 
 export interface ProviderResearchResult {
@@ -18,6 +20,8 @@ export interface ProviderResearchResult {
   summary?: string;
   detail?: string;
   failure?: ProviderFailure;
+  httpStatus?: number;
+  diagnostics?: ProviderDiagnostics;
 }
 
 export interface ProviderFailure {
@@ -28,7 +32,7 @@ export interface ProviderFailure {
 
 export interface ResearchProvider {
   provider: EvidenceProvider;
-  research(input: StartupInput): Promise<ProviderResearchResult>;
+  research(input: StartupInput, plan?: ResearchPlan): Promise<ProviderResearchResult>;
 }
 
 export class ResearchProviderError extends Error {

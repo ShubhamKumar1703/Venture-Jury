@@ -27,6 +27,16 @@ function validInput(value: unknown): StartupInput | null {
   return { startup: startup || context || website, website: website || undefined, context: context || undefined };
 }
 
+function placeholderWebsite(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return false;
+  try {
+    const hostname = new URL(value.trim().startsWith("http") ? value.trim() : `https://${value.trim()}`).hostname.toLowerCase();
+    return hostname === "example.com" || hostname === "www.example.com" || hostname === "localhost" || hostname === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
 function unavailableResearch(input: StartupInput, detail: string): ResearchResult {
   return {
     entityLabel: input.startup,
@@ -67,7 +77,11 @@ function unavailableMessage(error: unknown) {
 }
 
 export async function POST(request: Request) {
-  const input = validInput(await request.json().catch(() => null));
+  const payload = await request.json().catch(() => null);
+  if (payload && typeof payload === "object" && placeholderWebsite((payload as Record<string, unknown>).website)) {
+    return Response.json({ error: "Use a real public website or leave the optional website field blank." }, { status: 400 });
+  }
+  const input = validInput(payload);
   if (!input) return Response.json({ error: "Enter a startup name, public URL, or concise concept." }, { status: 400 });
 
   const encoder = new TextEncoder();

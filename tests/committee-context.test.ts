@@ -18,7 +18,7 @@ const research: ResearchResult = {
 const intelligence: EvidenceIntelligence = {
   quality: { evidenceCount: 2, sourceCount: 2, providerCount: 2, averageConfidence: 0.75, independentSourceCount: 1, conflictCount: 0, freshness: "High", confidenceCeiling: "Medium" },
   customerVoice: { status: "Absent", discussionCount: 0, providerCount: 0, averageConfidence: null, evidenceIds: [] },
-  claims: [{ id: "C1", category: "Market", claim: { text: "Demand is growing.", type: "evidence", evidenceIds: ["E1"] }, businessImplication: { text: "Demand may support a business.", type: "inference", evidenceIds: ["E1"] }, investmentImplication: { text: "More diligence is required.", type: "inference", evidenceIds: ["E1"] }, supportingEvidenceIds: ["E1"], contradictingEvidenceIds: [], verification: "Single source", evidenceWeight: 0.6, providerAgreement: "Single-provider" }],
+    claims: [{ id: "C1", category: "Market", claim: { text: "Demand is growing.", type: "evidence", evidenceIds: ["E1"] }, businessImplication: { text: "Demand may support a business.", type: "inference", evidenceIds: ["E1"] }, investmentImplication: { text: "More diligence is required.", type: "inference", evidenceIds: ["E1"] }, supportingEvidenceIds: ["E1"], contradictingEvidenceIds: [], verification: "Verified", evidenceWeight: 0.6, providerAgreement: "Single-provider" }],
   conflicts: [],
   warnings: [],
 };

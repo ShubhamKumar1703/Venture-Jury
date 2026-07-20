@@ -6,10 +6,20 @@ It is an MVP for OpenAI Build Week—not a trading product, CRM, or autonomous i
 
 ## Current MVP
 
-Phases 0 through 7 are complete.
+Phases 0 through 9 are complete.
 
 ```text
 Startup or concept
+  |
+  v
+Research Planner
+  |- problem validation
+  |- market demand
+  |- competition
+  |- customer voice
+  |- commercial proof
+  |- technical feasibility
+  `- regulatory considerations
   |
   v
 Research Coordinator
@@ -47,7 +57,7 @@ The browser streams session milestones as they become available: provider outcom
 ## Product behavior
 
 - Committee statements are labeled **Evidence**, **Inference**, or **Assumption**.
-- Evidence and inference statements reference dossier evidence IDs; statements without valid IDs are converted to assumptions.
+- Evidence and inference statements reference dossier evidence IDs; statements without valid IDs are converted to assumptions. Assumptions never retain citations.
 - The Evidence Verifier creates evidence-linked claim, business-implication, and investment-implication chains.
 - Each specialist receives only its role-relevant evidence packet, while preserving source summaries, URLs, dates, confidence, provenance, claims, conflicts, and quality signals where needed.
 - The Chair receives a compact synthesis packet: verified claims, conflicts, evidence index metadata, reviews, trace, coverage, and consensus. Raw source summaries and URLs are not repeated to the Chair.
@@ -61,6 +71,8 @@ The browser streams session milestones as they become available: provider outcom
 
 Gemini Search Grounding is the primary research provider and supplies the grounded research memo. Tavily and Reddit augment the same dossier; they do not replace Gemini or alter the committee's shared evidence contract.
 
+Before providers run, the deterministic Research Planner classifies the intake and creates seven concise research questions: problem validation, market demand, competition, customer voice, commercial proof, technical feasibility, and regulatory considerations. Tavily executes these targeted queries concurrently. Results must match the submitted concept and the specific question they were retrieved to answer; blocked generic utility sources and non-review customer-search results are not admitted. A dossier is **Sufficient** only when it has enough medium-or-better evidence across at least three core areas (market, competition, technical feasibility, and commercial proof), not merely because a provider returned several URLs.
+
 The Research Coordinator runs providers concurrently, isolates provider failures, normalizes results, deduplicates equivalent URLs, merges similar source records, and retains provider provenance.
 
 Each normalized evidence item includes:
@@ -68,6 +80,8 @@ Each normalized evidence item includes:
 - stable evidence ID, title, source-derived summary, grounded claim, and public URL;
 - primary provider plus contributing providers for merged records;
 - source type, category, publication date when available, confidence, and strength;
+- planned research-question IDs answered by the source;
+- one or more semantic evidence levels: **Category**, **Technical**, **Customer**, **Commercial**, and **Company**.
 - related URLs and merged-source count when records were combined.
 
 Evidence Intelligence adds:
@@ -79,7 +93,11 @@ Evidence Intelligence adds:
 - dossier quality: evidence/source/provider counts, average confidence, independent-source-type count, freshness, conflict count, and confidence ceiling;
 - customer-voice status, source count, provider count, average confidence, and directional signal.
 
+Evidence semantics remain strict: Category evidence can establish that a market, industry, or problem category exists; Technical evidence can establish that an approach is documented as feasible; Customer evidence can establish public pain or discussion; Commercial evidence can establish commercial activity in a category; and Company evidence is required for direct claims about the submitted startup. No category, technical, or customer source can establish the startup's traction, product-market fit, revenue, customers, funding, or pricing.
+
 Supported provider failure classes are `rate_limit`, `authentication`, `server`, `timeout`, and `unknown`. Safe provider status details are recorded without exposing credentials or API keys.
+
+For Gemini Search Grounding, provider diagnostics record HTTP status, finish reason, response text length, grounding-metadata presence, total and usable grounding chunks, support mappings, safety block reason when present, and model version. A successful Gemini request with zero attributable URLs is labeled **no sources**; it is not silently treated as research success.
 
 ## Committee and report
 
@@ -101,6 +119,7 @@ The final report shows:
 - streamed committee positions and consensus summary;
 - decision trace;
 - Chair verdict, confidence, rationale, decision basis, and preserved dissent;
+- an evidence-linked **What the evidence supports** section and explicit missing evidence before any business verdict;
 - evidence coverage across Market, Customer voice, Business, Competition, Financial, and Legal / regulatory areas;
 - warnings when research or reasoning stages are incomplete.
 

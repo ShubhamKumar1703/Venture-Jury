@@ -7,6 +7,8 @@ export type TraceOutcome = "Accepted" | "Modified" | "Rejected" | "Unresolved";
 export type RunSource = "live" | "cached-research" | "cached-analysis" | "fixture";
 export type EvidenceProvider = "Gemini" | "Tavily" | "Reddit";
 export type EvidenceCategory = "Company" | "Market" | "Competition" | "Customer voice" | "Technology" | "Other";
+export type EvidenceLevel = "Category" | "Technical" | "Customer" | "Commercial" | "Company";
+export type ResearchQuestionId = "problem" | "market" | "competition" | "customer" | "commercial" | "technical" | "regulatory";
 export type ProviderState = "success" | "failed" | "skipped";
 export type ProviderFailureType = "rate_limit" | "authentication" | "server" | "timeout" | "unknown";
 
@@ -16,13 +18,26 @@ export interface StartupInput {
   context?: string;
 }
 
+export interface ResearchQuestion {
+  id: ResearchQuestionId;
+  label: string;
+  question: string;
+  query: string;
+  matchTerms: string[];
+}
+
+export interface ResearchPlan {
+  classification: "Existing company" | "Existing market" | "New concept" | "Ambiguous";
+  questions: ResearchQuestion[];
+}
+
 export interface EvidenceItem {
   id: string;
   title: string;
   summary: string;
   url: string;
   provider: EvidenceProvider;
-  sourceType: "Official" | "News" | "Customer voice" | "Review" | "Market research" | "Other";
+  sourceType: "Official" | "News" | "Customer voice" | "Review" | "Market research" | "Academic" | "Other";
   publishedDate: string | null;
   confidence: number;
   category: EvidenceCategory;
@@ -30,11 +45,26 @@ export interface EvidenceItem {
   strengthRationale: string;
   groundedClaim: string;
   relatedUrls?: string[];
+  originalUrl?: string;
   supportingProviders?: EvidenceProvider[];
   mergedSourceCount?: number;
+  researchQuestionIds?: ResearchQuestionId[];
+  evidenceLevels?: EvidenceLevel[];
 }
 
-export type VerificationStatus = "Corroborated" | "Single source" | "Conflicted" | "Insufficient";
+export interface ProviderDiagnostics {
+  httpStatus: number;
+  finishReason?: string;
+  textLength?: number;
+  groundingMetadataPresent?: boolean;
+  groundingChunkCount?: number;
+  usableGroundingChunkCount?: number;
+  groundingSupportCount?: number;
+  blockReason?: string;
+  modelVersion?: string;
+}
+
+export type VerificationStatus = "Verified" | "Corroborated" | "Conflicted" | "Insufficient";
 export type ProviderAgreement = "None" | "Single-provider" | "Multi-provider";
 
 export interface VerifiedClaim {
@@ -92,6 +122,7 @@ export interface ProviderStatus {
   httpStatus?: number;
   errorType?: ProviderFailureType;
   errorMessage?: string;
+  diagnostics?: ProviderDiagnostics;
 }
 
 export interface ResearchResult {
@@ -101,6 +132,7 @@ export interface ResearchResult {
   evidence: EvidenceItem[];
   providerStatuses: ProviderStatus[];
   customerVoiceStatus: "Available" | "Insufficient";
+  researchPlan?: ResearchPlan;
 }
 
 export interface CommitteeStatement {
@@ -143,6 +175,7 @@ export interface CoverageItem {
 
 export interface CommitteeConsensus {
   agreement: number;
+  hasSubstantivePositions?: boolean;
   supportive: number;
   cautious: number;
   critical: number;
@@ -155,6 +188,8 @@ export interface ChairVerdict {
   confidence: Confidence;
   confidenceRationale: string;
   rationale: CommitteeStatement[];
+  supportedFindings?: CommitteeStatement[];
+  missingEvidence?: string[];
   dissent: string;
   nextQuestions: string[];
   decisionBasis?: {

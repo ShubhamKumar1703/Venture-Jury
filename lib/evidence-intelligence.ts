@@ -5,6 +5,7 @@ import type {
   CoverageItem,
   CustomerVoiceSignal,
   EvidenceConflict,
+  EvidenceLevel,
   EvidenceIntelligence,
   EvidenceItem,
   EvidenceQuality,
@@ -34,7 +35,8 @@ function statement(value: unknown, allowed: Set<string>, fallback: string): Comm
     : "assumption";
   const evidenceIds = ids(raw.evidenceIds, allowed);
   const content = text(raw.text, fallback);
-  return type !== "assumption" && evidenceIds.length === 0
+  if (type === "assumption") return { text: content, type, evidenceIds: [] };
+  return evidenceIds.length === 0
     ? { text: `Assumption: ${content}`, type: "assumption", evidenceIds: [] }
     : { text: content, type, evidenceIds };
 }
@@ -97,7 +99,7 @@ function quality(research: ResearchResult, conflictCount = 0): EvidenceQuality {
     sourceCount: sourceCount(evidence),
     providerCount: providers(evidence).size,
     averageConfidence: averageConfidence(evidence) ?? 0,
-    independentSourceCount: evidence.filter((item) => item.sourceType === "News" || item.sourceType === "Market research").length,
+    independentSourceCount: evidence.filter((item) => item.sourceType === "News" || item.sourceType === "Market research" || item.sourceType === "Academic").length,
     conflictCount,
     freshness: freshness(evidence),
   };
@@ -116,7 +118,7 @@ function verification(items: EvidenceItem[], contradicting: string[]): Verificat
   if (items.length === 0) return "Insufficient";
   if (contradicting.length > 0) return "Conflicted";
   if (items.length >= 2 && providers(items).size >= 2) return "Corroborated";
-  return "Single source";
+  return "Verified";
 }
 
 function agreement(items: EvidenceItem[]): ProviderAgreement {
@@ -160,14 +162,51 @@ function conflicts(claims: VerifiedClaim[]): EvidenceConflict[] {
   }] : []);
 }
 
+const SEMANTIC_CLAIMS: Array<{ level: EvidenceLevel; category: VerifiedClaim["category"]; text: string; business: string; investment: string }> = [
+  { level: "Category", category: "Market", text: "The dossier contains attributable evidence that the relevant market or problem category exists.", business: "This supports category relevance, not demand for the submitted startup.", investment: "The category merits further diligence, but does not establish startup viability." },
+  { level: "Technical", category: "Technology", text: "The dossier contains attributable evidence that elements of the proposed technical approach are documented in the category.", business: "Technical possibility does not establish a deployable product or adoption.", investment: "Technical feasibility alone is not evidence of product-market fit." },
+  { level: "Customer", category: "Customer voice", text: "Attributable public customer evidence documents relevant pain, discussion, or usage themes.", business: "Customer discussion is directional evidence, not proof of paid adoption.", investment: "Customer signal requires validation against the submitted startup's target segment." },
+  { level: "Commercial", category: "Company", text: "The dossier contains attributable commercial evidence in the relevant category.", business: "Category commercial activity does not prove traction, revenue, or pricing for the submitted startup.", investment: "Company-specific commercial diligence remains required." },
+  { level: "Company", category: "Company", text: "Public sources directly describe the submitted startup or its official offering.", business: "Company evidence can support diligence of the startup's stated offering, subject to source quality.", investment: "Direct company evidence should be assessed alongside independent validation." },
+];
+
+function levels(item: EvidenceItem): EvidenceLevel[] {
+  if (item.evidenceLevels?.length) return item.evidenceLevels;
+  if (item.sourceType === "Customer voice" || item.sourceType === "Review") return ["Customer"];
+  if (item.sourceType === "Official") return ["Company"];
+  if (item.sourceType === "Academic") return ["Category", "Technical"];
+  if (item.sourceType === "Market research" || item.sourceType === "News") return ["Category"];
+  return [];
+}
+
+function semanticClaims(evidence: EvidenceItem[]): VerifiedClaim[] {
+  return SEMANTIC_CLAIMS.flatMap((definition, index) => {
+    const supporting = evidence.filter((item) => levels(item).includes(definition.level));
+    if (supporting.length === 0) return [];
+    const supportingEvidenceIds = supporting.map((item) => item.id);
+    return [{
+      id: `S${index + 1}`,
+      category: definition.category,
+      claim: { text: definition.text, type: "evidence" as const, evidenceIds: supportingEvidenceIds },
+      businessImplication: { text: definition.business, type: "inference" as const, evidenceIds: supportingEvidenceIds },
+      investmentImplication: { text: definition.investment, type: "inference" as const, evidenceIds: supportingEvidenceIds },
+      supportingEvidenceIds,
+      contradictingEvidenceIds: [],
+      verification: verification(supporting, []),
+      evidenceWeight: claimWeight(supporting),
+      providerAgreement: agreement(supporting),
+    }];
+  });
+}
+
 export function evidenceCoverage(research: ResearchResult, qualitySummary: EvidenceQuality): CoverageItem[] {
   const areas: Array<{ area: CoverageItem["area"]; matches: (item: EvidenceItem) => boolean }> = [
-    { area: "Market", matches: (item) => item.category === "Market" || item.sourceType === "News" || item.sourceType === "Market research" },
-    { area: "Customer voice", matches: (item) => item.category === "Customer voice" },
-    { area: "Business", matches: (item) => item.category === "Company" || item.sourceType === "Official" },
-    { area: "Competition", matches: (item) => item.category === "Competition" },
-    { area: "Financial", matches: (item) => /(revenue|funding|arr|profit|financial|valuation)/i.test(`${item.title} ${item.groundedClaim}`) },
-    { area: "Legal / regulatory", matches: (item) => /(regulat|compliance|legal|law|privacy|license)/i.test(`${item.title} ${item.groundedClaim}`) },
+    { area: "Market", matches: (item) => levels(item).includes("Category") && (item.researchQuestionIds?.includes("market") || item.category === "Market") },
+    { area: "Customer voice", matches: (item) => levels(item).includes("Customer") },
+    { area: "Business", matches: (item) => levels(item).some((level) => level === "Commercial" || level === "Company") },
+    { area: "Competition", matches: (item) => item.researchQuestionIds?.includes("competition") || item.category === "Competition" },
+    { area: "Financial", matches: (item) => levels(item).includes("Commercial") && (item.researchQuestionIds?.includes("commercial") || /(revenue|funding|arr|profit|financial|valuation)/i.test(`${item.title} ${item.groundedClaim}`)) },
+    { area: "Legal / regulatory", matches: (item) => item.researchQuestionIds?.includes("regulatory") || /(regulat|compliance|legal|law|privacy|license)/i.test(`${item.title} ${item.groundedClaim}`) },
   ];
   return areas.map(({ area, matches }) => {
     const evidence = research.evidence.filter(matches);
@@ -201,6 +240,8 @@ function fullDossier(research: ResearchResult): string {
       provider: item.provider,
       supportingProviders: item.supportingProviders ?? [item.provider],
       relatedUrls: item.relatedUrls ?? [],
+      researchQuestionIds: item.researchQuestionIds ?? [],
+      evidenceLevels: levels(item),
     })),
   });
 }
@@ -215,11 +256,12 @@ export async function buildEvidenceIntelligence(research: ResearchResult): Promi
   const prompt = [
     "You are Venture Jury's Evidence Verifier. Build a claim map only from the supplied full evidence dossier.",
     "Extract at most six material claims. Each claim, business implication, and investment implication must be a typed statement with valid evidence IDs. Do not create a claim unless directly supported by its cited sources.",
-    "For each claim, identify contradictory evidence IDs only when sources materially conflict. Do not treat missing information as contradiction.",
+    "For each claim, identify contradictory evidence IDs only when sources materially conflict. Do not treat missing information as contradiction. Category and technical evidence may verify category-level claims, but may never verify startup traction, customers, revenue, funding, or product-market fit without Company-level evidence.",
     "Return JSON only: { claims: [{ category, claim: { text, type, evidenceIds }, businessImplication: { text, type, evidenceIds }, investmentImplication: { text, type, evidenceIds }, supportingEvidenceIds: [string], contradictingEvidenceIds: [string] }] }.",
     `Full evidence dossier: ${fullDossier(research)}`,
   ].join("\n\n");
-  const claims = normalizeClaims(await reason(prompt, 450), research.evidence);
+  const modelClaims = normalizeClaims(await reason(prompt, 450), research.evidence);
+  const claims = modelClaims.length > 0 ? modelClaims : semanticClaims(research.evidence);
   const detectedConflicts = conflicts(claims);
   return {
     claims,

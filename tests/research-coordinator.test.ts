@@ -15,9 +15,10 @@ test("continues with Tavily evidence when Gemini is rate-limited", async () => {
   const result = await coordinateResearch(input, [
     provider("Gemini", async () => { throw new ResearchProviderError("Quota exceeded", 429); }),
     provider("Tavily", async () => ({ provider: "Tavily", state: "success", candidates: [
-      { title: "Example company", summary: "Official company information.", url: "https://example.com", provider: "Tavily" },
-      { title: "Example competitors", summary: "Independent competitive context.", url: "https://news.example.com/competition", provider: "Tavily" },
-      { title: "Example market", summary: "Market context.", url: "https://research.example.com/market", provider: "Tavily" },
+      { title: "Example company", summary: "Official company information.", url: "https://example.com", provider: "Tavily", researchQuestionIds: ["commercial"] },
+      { title: "Example competitors", summary: "Independent competitive context.", url: "https://news.example.com/competition", provider: "Tavily", researchQuestionIds: ["competition"] },
+      { title: "Example market", summary: "Market context.", url: "https://research.example.com/market", provider: "Tavily", researchQuestionIds: ["market"] },
+      { title: "Example technical evidence", summary: "Technical feasibility context.", url: "https://research.example.com/technical", provider: "Tavily", researchQuestionIds: ["technical"] },
     ] })),
     provider("Reddit", async () => ({ provider: "Reddit", state: "skipped", candidates: [], detail: "OAuth credentials not configured" })),
   ]);
@@ -27,16 +28,16 @@ test("continues with Tavily evidence when Gemini is rate-limited", async () => {
   assert.equal(gemini?.httpStatus, 429);
   assert.equal(gemini?.errorType, "rate_limit");
   assert.equal(result.status, "Sufficient");
-  assert.equal(result.evidence.length, 3);
+  assert.equal(result.evidence.length, 4);
 });
 
 test("deduplicates equivalent URLs while preserving the primary provider", async () => {
   const result = await coordinateResearch(input, [
     provider("Gemini", async () => ({ provider: "Gemini", state: "success", candidates: [
-      { title: "Example source", summary: "Grounded summary.", url: "https://example.com/source?utm_source=gemini", provider: "Gemini" },
+      { title: "Example source", summary: "Grounded summary.", url: "https://example.com/source?utm_source=gemini", provider: "Gemini", researchQuestionIds: ["market"] },
     ] })),
     provider("Tavily", async () => ({ provider: "Tavily", state: "success", candidates: [
-      { title: "Example source", summary: "Tavily summary.", url: "https://example.com/source", provider: "Tavily" },
+      { title: "Example source", summary: "Tavily summary.", url: "https://example.com/source", provider: "Tavily", researchQuestionIds: ["market"] },
     ] })),
     provider("Reddit", async () => ({ provider: "Reddit", state: "skipped", candidates: [] })),
   ]);
@@ -46,6 +47,16 @@ test("deduplicates equivalent URLs while preserving the primary provider", async
   assert.equal(result.evidence[0].relatedUrls?.length, 2);
   assert.deepEqual(result.evidence[0].supportingProviders, ["Gemini", "Tavily"]);
   assert.equal(result.evidence[0].mergedSourceCount, 2);
+});
+
+test("preserves a targeted provider's research-question attribution", async () => {
+  const result = await coordinateResearch(input, [
+    provider("Tavily", async () => ({ provider: "Tavily", state: "success", candidates: [
+      { title: "Market overview", summary: "The article mentions a customer adoption challenge.", url: "https://research.example.com/overview", provider: "Tavily", researchQuestionIds: ["market"] },
+    ] })),
+  ]);
+
+  assert.deepEqual(result.evidence[0]?.researchQuestionIds, ["market"]);
 });
 
 test("computes an evidence-quality confidence ceiling and coverage metrics", () => {

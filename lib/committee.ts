@@ -50,7 +50,8 @@ function statement(value: unknown, allowedIds: Set<string>, fallback: string): C
     : "assumption";
   const evidenceIds = stringList(raw.evidenceIds).filter((id) => allowedIds.has(id));
   const content = text(raw.text, fallback);
-  return type !== "assumption" && evidenceIds.length === 0
+  if (type === "assumption") return { text: content, type, evidenceIds: [] };
+  return evidenceIds.length === 0
     ? { text: `Assumption: ${content}`, type: "assumption", evidenceIds: [] }
     : { text: content, type, evidenceIds };
 }
@@ -77,11 +78,23 @@ function insufficientCustomerDiscussion(): SpecialistReview {
   };
 }
 
+function insufficientEvidenceReview(role: SpecialistRole): SpecialistReview {
+  const responsibility = ROLE_INSTRUCTIONS[role].split(". ")[0].toLowerCase();
+  return {
+    role,
+    stance: "Undetermined",
+    position: { text: `No evidence-backed claim was verified for ${responsibility}.`, type: "assumption", evidenceIds: [] },
+    supportingPoints: [],
+    openQuestions: ["Which attributable sources directly answer this specialist's research questions?"],
+  };
+}
+
 async function specialistReview(role: SpecialistRole, research: ResearchResult, intelligence: EvidenceIntelligence, allowedIds: Set<string>): Promise<SpecialistReview> {
   if (role === "Customer Voice Analyst" && research.customerVoiceStatus === "Insufficient") return insufficientCustomerDiscussion();
+  if (intelligence.claims.length === 0) return insufficientEvidenceReview(role);
   const prompt = [
     `You are the ${role} in Venture Jury. ${ROLE_INSTRUCTIONS[role]}`,
-    "Use only the supplied role-specific evidence packet and verified claim map. Weight corroborated, high-confidence, diverse, and recent evidence more heavily. Discount single-source, anecdotal, conflicted, and assumption-based claims.",
+    "Use only the supplied role-specific evidence packet and verified claim map. Weight corroborated, high-confidence, diverse, and recent evidence more heavily. Discount single-source, anecdotal, conflicted, and assumption-based claims. Category evidence may support market or problem existence; technical evidence may support feasibility; customer evidence may support pain. None of those may establish startup traction, product-market fit, customers, revenue, funding, or pricing without Company-level evidence.",
     "If the packet lacks evidence for your responsibility, return an Undetermined stance and explicitly state that evidence is insufficient rather than generalizing from unrelated evidence.",
     "Do not use outside knowledge or invent citations. Every evidence or inference statement requires valid evidence IDs; assumptions require none.",
     "Return JSON only: { stance: Supportive|Cautious|Critical|Undetermined, position: { text, type, evidenceIds }, supportingPoints: [{ text, type, evidenceIds }], openQuestions: [string] }.",
@@ -157,20 +170,45 @@ async function crossExamine(research: ResearchResult, intelligence: EvidenceInte
 
 function consensus(reviews: SpecialistReview[]): CommitteeConsensus {
   const counts = { Supportive: 0, Cautious: 0, Critical: 0, Undetermined: 0 };
-  reviews.forEach((review) => { counts[review.stance ?? "Undetermined"] += 1; });
-  const total = reviews.length || 1;
+  const substantive = reviews.filter((review) => review.position.type !== "assumption" && review.position.evidenceIds.length > 0);
+  if (substantive.length === 0) return { agreement: 0, hasSubstantivePositions: false, supportive: 0, cautious: 0, critical: 0, undetermined: reviews.length, primaryTension: "No substantive disagreement was recorded because no verified claims were available." };
+  substantive.forEach((review) => { counts[review.stance ?? "Undetermined"] += 1; });
+  const total = substantive.length;
   const agreement = Math.round((Math.max(...Object.values(counts)) / total) * 100);
   const primaryTension = counts.Supportive > 0 && counts.Critical > 0
     ? "Supportive and critical specialist positions are both present."
     : counts.Critical > 0 ? "Critical evidence-bound concerns remain material."
       : counts.Cautious > 0 ? "The committee is cautious because material questions remain open."
         : "No material specialist disagreement was recorded.";
-  return { agreement, supportive: counts.Supportive, cautious: counts.Cautious, critical: counts.Critical, undetermined: counts.Undetermined, primaryTension };
+  return { agreement, hasSubstantivePositions: true, supportive: counts.Supportive, cautious: counts.Cautious, critical: counts.Critical, undetermined: counts.Undetermined, primaryTension };
 }
 
 function capConfidence(value: Confidence, ceiling: Confidence): Confidence {
   const rank: Record<Confidence, number> = { Unavailable: 0, Low: 1, Medium: 2, High: 3 };
   return rank[value] > rank[ceiling] ? ceiling : value;
+}
+
+export function evidenceVerdictSummary(research: ResearchResult): { supportedFindings: CommitteeStatement[]; missingEvidence: string[] } {
+  const byLevel = (level: string) => research.evidence.filter((item) => item.evidenceLevels?.includes(level as never)).map((item) => item.id);
+  const supportedFindings: CommitteeStatement[] = [
+    ["Category", "The dossier supports that the relevant market or problem category exists."],
+    ["Technical", "The dossier supports that elements of the proposed technical approach are documented in the category."],
+    ["Customer", "The dossier contains attributable customer discussion or review evidence."],
+    ["Commercial", "The dossier contains attributable commercial evidence in the relevant category."],
+    ["Company", "The dossier contains public evidence directly describing the submitted startup."],
+  ].flatMap(([level, text]) => {
+    const evidenceIds = byLevel(level);
+    return evidenceIds.length ? [{ text, type: "evidence" as const, evidenceIds }] : [];
+  });
+  const hasQuestion = (id: string) => research.evidence.some((item) => item.researchQuestionIds?.includes(id as never));
+  const missingEvidence = [
+    byLevel("Customer").length === 0 ? "Customer validation" : "",
+    !hasQuestion("competition") ? "Competitor comparison" : "",
+    byLevel("Commercial").length === 0 ? "Commercial validation and pricing" : "",
+    !hasQuestion("regulatory") ? "Regulatory evidence" : "",
+    byLevel("Company").length === 0 ? "Company-specific traction, customers, revenue, or funding" : "",
+  ].filter(Boolean);
+  return { supportedFindings, missingEvidence };
 }
 
 async function chairVerdict(
@@ -186,7 +224,7 @@ async function chairVerdict(
     "You are the Committee Chair for Venture Jury. Issue an evidence-bound investment-committee decision.",
     "Use only the Chair evidence packet below. It contains verified claims, traceable evidence metadata, specialist positions, cross-examination, coverage, and consensus; it intentionally excludes raw source summaries. Do not introduce facts. The evidence quality confidence ceiling is binding.",
     "Explain the decision through evidence strength, specialist consensus, and remaining uncertainty. Preserve meaningful dissent and choose Insufficient evidence whenever the record is too thin.",
-    "Return JSON only: { verdict, confidence, confidenceRationale, rationale: [{ text, type, evidenceIds }], dissent, nextQuestions, decisionBasis: { evidenceStrength, specialistConsensus, remainingUncertainty } }.",
+    "Return JSON only: { verdict, confidence, confidenceRationale, rationale: [{ text, type, evidenceIds }], supportedFindings: [{ text, type, evidenceIds }], missingEvidence: [string], dissent, nextQuestions, decisionBasis: { evidenceStrength, specialistConsensus, remainingUncertainty } }.",
     `Chair evidence packet: ${chairPacket(research, intelligence, reviews, trace, evidenceCoverage, committeeConsensus)}`,
   ].join("\n\n");
   const raw = await reason(prompt, 400);
@@ -197,11 +235,16 @@ async function chairVerdict(
   const requested = confidences.includes(raw.confidence as Confidence) ? raw.confidence as Confidence : "Low";
   const confidence = capConfidence(verdict === "Insufficient evidence" && requested === "High" ? "Low" : requested, intelligence.quality.confidenceCeiling);
   const basis = (raw.decisionBasis ?? {}) as Record<string, unknown>;
+  const semantic = evidenceVerdictSummary(research);
   return {
     verdict,
     confidence,
     confidenceRationale: text(raw.confidenceRationale, "Confidence is limited by the available public evidence."),
     rationale: rationale.slice(0, 3).map((item) => statement(item, allowedIds, "No validated rationale was returned.")),
+    supportedFindings: Array.isArray(raw.supportedFindings)
+      ? raw.supportedFindings.slice(0, 5).map((item) => statement(item, allowedIds, "No validated supported finding was returned."))
+      : semantic.supportedFindings,
+    missingEvidence: stringList(raw.missingEvidence, 6).length > 0 ? stringList(raw.missingEvidence, 6) : semantic.missingEvidence,
     dissent: text(raw.dissent, "No further dissent was recorded."),
     nextQuestions: stringList(raw.nextQuestions, 4),
     decisionBasis: {
@@ -230,6 +273,22 @@ function committeeFallback(detail: string): ChairVerdict {
     dissent: `Committee synthesis unavailable: ${detail}`,
     nextQuestions: ["Retry the committee once the reasoning provider is available.", "Review the live evidence dossier directly."],
     decisionBasis: { evidenceStrength: "The Chair synthesis was unavailable.", specialistConsensus: "No reliable final consensus could be calculated.", remainingUncertainty: "The decision remains unresolved." },
+  };
+}
+
+function unverifiedEvidenceVerdict(intelligence: EvidenceIntelligence): ChairVerdict {
+  return {
+    verdict: "Insufficient evidence",
+    confidence: intelligence.quality.confidenceCeiling,
+    confidenceRationale: "The dossier did not contain a verified, evidence-backed claim on which the committee could responsibly deliberate.",
+    rationale: [{ text: "No evidence-backed semantic claims could be verified from the current dossier.", type: "assumption", evidenceIds: [] }],
+    dissent: "No substantive disagreement was recorded because no claim met the evidence threshold for debate.",
+    nextQuestions: ["Gather attributable sources that directly answer the planned market, competition, customer, commercial, technical, and regulatory questions."],
+    decisionBasis: {
+      evidenceStrength: `${intelligence.quality.evidenceCount} admitted sources, but no verified claim met the committee evidence threshold.`,
+      specialistConsensus: "Specialists withheld substantive positions pending verified claims.",
+      remainingUncertainty: "High",
+    },
   };
 }
 
@@ -278,7 +337,9 @@ export async function runCommittee(research: ResearchResult, progress?: Committe
   }
   try {
     progress?.onChairStart?.();
-    const chair = await retryOnce(() => chairVerdict(research, intelligence, reviews, trace, coverageItems, committeeConsensus, allowedIds));
+    const chair = intelligence.claims.length === 0
+      ? unverifiedEvidenceVerdict(intelligence)
+      : await retryOnce(() => chairVerdict(research, intelligence, reviews, trace, coverageItems, committeeConsensus, allowedIds));
     return { intelligence, reviews, trace, coverage: coverageItems, consensus: committeeConsensus, chair, warnings };
   } catch (error) {
     const retryDetail = error instanceof ReasoningError && error.status === 429 ? " The provider was rate-limited and was not immediately retried." : "";

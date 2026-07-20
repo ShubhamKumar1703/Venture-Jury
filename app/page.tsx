@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
-import type { AnalysisResult, CommitteeStatement, EvidenceIntelligence, EvidenceItem, ProviderStatus, ResearchResult, SpecialistReview } from "@/lib/types";
+import type { AnalysisResult, CommitteeStatement, EvidenceIntelligence, EvidenceItem, FirstPrinciplesAssessment, ProviderStatus, ResearchResult, SpecialistReview } from "@/lib/types";
 
 type PartialResult = Partial<AnalysisResult> & { research?: ResearchResult };
 type StageName = "research" | "committee" | "cross-examination" | "chair";
@@ -55,6 +55,15 @@ function EvidenceIntelligencePanel({ intelligence }: { intelligence: EvidenceInt
     {intelligence.claims.length > 0 && <div className="claim-grid">{intelligence.claims.map((claim) => <article className="claim-card" key={claim.id}><div className="claim-topline"><span>{claim.id} · {claim.category}</span><span>{claim.verification}</span></div><Statement statement={claim.claim} /><div className="inference-chain"><div><span>Business implication</span><Statement statement={claim.businessImplication} /></div><div><span>Investment implication</span><Statement statement={claim.investmentImplication} /></div></div><p className="claim-meta">Weight {Math.round(claim.evidenceWeight * 100)}% · {claim.providerAgreement} agreement · Supports {claim.supportingEvidenceIds.join(", ")}</p></article>)}</div>}
     {intelligence.conflicts.length > 0 && <div className="conflict-list"><span>Evidence conflicts</span>{intelligence.conflicts.map((conflict) => <p key={conflict.claimId}>{conflict.claim} <b>Supported by {conflict.supportingEvidenceIds.join(", ")}; challenged by {conflict.contradictingEvidenceIds.join(", ")}.</b></p>)}</div>}
   </section>;
+}
+
+function ExpertAssessmentPanel({ assessment }: { assessment: FirstPrinciplesAssessment }) {
+  const groups = [
+    ["Inferences", assessment.inferences],
+    ["Risks", assessment.risks],
+    ["Recommendations", assessment.recommendations],
+  ] as const;
+  return <section className="section expert-section"><div className="section-heading"><div><p className="eyebrow">Expert committee assessment</p><h2>First-principles view</h2></div><span className="confidence">{assessment.potential} potential</span></div><p className="expert-rationale">{assessment.rationale}</p><div className="expert-grid">{groups.map(([label, statements]) => <article key={label}><span>{label}</span>{statements.length > 0 ? statements.map((statement, index) => <p key={index}>{statement.text}</p>) : <p>No reliable {label.toLowerCase()} were returned.</p>}</article>)}</div><p className="expert-limitation">{assessment.limitation}</p></section>;
 }
 
 function ReviewCard({ review, active }: { review: SpecialistReview; active: boolean }) {
@@ -133,6 +142,7 @@ export default function Home() {
             setProviders(research.providerStatuses);
           }
           if (eventData.type === "intelligence") setResult((current) => ({ ...current, intelligence: eventData.payload as EvidenceIntelligence }));
+          if (eventData.type === "expert") setResult((current) => ({ ...current, expertAssessment: eventData.payload as FirstPrinciplesAssessment }));
           if (eventData.type === "review") {
             const review = eventData.payload as SpecialistReview;
             setActiveRole(review.role);
@@ -179,6 +189,8 @@ export default function Home() {
       {result?.research && <section className="section dossier"><div className="section-heading"><div><p className="eyebrow">Evidence dossier</p><h2>{result.research.entityLabel}</h2></div><div className="dossier-meta"><span className={`status-tag status-${result.research.status.toLowerCase()}`}>{result.research.status} evidence</span>{result.metadata && <span className={`run-source run-source-${result.metadata.source}`}>{result.metadata.source.replace("-", " ")}</span>}</div></div>{result.research.researchPlan && <div className="research-plan"><span>{result.research.researchPlan.classification}</span>{result.research.researchPlan.questions.map((question) => <b key={question.id}>{question.label}</b>)}</div>}<p className="research-summary">{result.research.summary}</p>{result.warnings && result.warnings.length > 0 && <p className="committee-notice">{result.warnings.join(" ")}</p>}<div className="evidence-grid">{result.research.evidence.map((evidence) => <EvidenceCard key={evidence.id} evidence={evidence} />)}</div>{result.research.evidence.length === 0 && <div className="empty-state">No attributable public sources were returned. The Chair will limit the assessment rather than invent evidence.</div>}</section>}
 
       {result?.intelligence && <EvidenceIntelligencePanel intelligence={result.intelligence} />}
+
+      {result?.expertAssessment && <ExpertAssessmentPanel assessment={result.expertAssessment} />}
 
       {result?.reviews && result.reviews.length > 0 && <section className="section"><div className="section-heading"><div><p className="eyebrow">Independent positions</p><h2>The committee takes a view</h2></div><p className="section-aside">{result.consensus ? result.consensus.hasSubstantivePositions === false ? result.consensus.primaryTension : `${result.consensus.agreement}% leading-stance agreement. ${result.consensus.primaryTension}` : "Every member received the same evidence dossier."}</p></div><div className="reviews-grid">{result.reviews.map((review) => <ReviewCard active={activeRole === review.role} key={review.role} review={review} />)}</div></section>}
 

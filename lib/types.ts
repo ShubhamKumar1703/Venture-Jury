@@ -199,6 +199,22 @@ export interface ChairVerdict {
   };
 }
 
+export type ExpertStatementType = "inference" | "recommendation" | "risk";
+
+export interface ExpertStatement {
+  text: string;
+  type: ExpertStatementType;
+}
+
+export interface FirstPrinciplesAssessment {
+  potential: "High" | "Medium" | "Low" | "Unclear";
+  rationale: string;
+  inferences: ExpertStatement[];
+  risks: ExpertStatement[];
+  recommendations: ExpertStatement[];
+  limitation: string;
+}
+
 export interface RunMetadata {
   source: RunSource;
   reasoningProvider: "gemini" | "groq";
@@ -213,6 +229,7 @@ export interface AnalysisResult {
   coverage: CoverageItem[];
   consensus?: CommitteeConsensus;
   chair: ChairVerdict;
+  expertAssessment?: FirstPrinciplesAssessment;
   warnings: string[];
   metadata: RunMetadata;
 }

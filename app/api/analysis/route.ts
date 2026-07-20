@@ -3,6 +3,7 @@ import { baselineEvidenceIntelligence } from "@/lib/evidence-intelligence";
 import { loadMatchingFixture, recordLiveFixture } from "@/lib/fixture";
 import { GeminiError } from "@/lib/gemini";
 import { researchStartup } from "@/lib/research/coordinator";
+import { assessFirstPrinciples } from "@/lib/venture-partner";
 import type { AnalysisResult, CoverageItem, ResearchResult, RunMetadata, StartupInput } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -96,6 +97,7 @@ export async function POST(request: Request) {
         sendStage("research", "complete", "Evidence dossier ready.");
         sendStage("committee", "active", "The committee is replaying its recorded positions.");
         if (analysis.intelligence) send("intelligence", analysis.intelligence);
+        if (analysis.expertAssessment) send("expert", analysis.expertAssessment);
         analysis.reviews.forEach((review) => send("review", review));
         sendStage("committee", "complete", "Committee positions ready.");
         if (analysis.trace) {
@@ -143,7 +145,9 @@ export async function POST(request: Request) {
         send("status", { label: hasCachedResearch ? "Reusing source-checked research; the committee is independently reviewing the dossier." : "The committee is independently reviewing the shared evidence dossier." });
         sendStage("committee", "active", "Specialists are forming independent evidence-bound positions.");
         let traceWasStreamed = false;
-        const committee = await runCommittee(research, {
+        send("status", { label: "The Venture Partner is independently evaluating the idea from first principles." });
+        const [committee, expertAssessment] = await Promise.all([
+          runCommittee(research, {
           onIntelligenceReady: (intelligence) => {
             send("intelligence", intelligence);
             send("status", { label: "Evidence claims, conflicts, agreement, and uncertainty limits are verified." });
@@ -164,15 +168,21 @@ export async function POST(request: Request) {
             sendStage("chair", "active", "The Chair is weighing the evidence and dissent.");
             send("status", { label: "The Chair is issuing an evidence-linked verdict." });
           },
-        });
-        if (committee.warnings.length > 0) send("status", { label: committee.warnings.join(" ") });
+          }),
+          assessFirstPrinciples(input).catch(() => null),
+        ]);
+        if (expertAssessment) send("expert", expertAssessment);
+        const warnings = [...committee.warnings, ...(expertAssessment ? [] : ["The Venture Partner assessment was unavailable; the evidence-based verdict is unchanged."])];
+        if (warnings.length > 0) send("status", { label: warnings.join(" ") });
 
         const analysis: AnalysisResult = {
           research,
           ...committee,
+          expertAssessment: expertAssessment ?? undefined,
+          warnings,
           metadata: { source: hasCachedResearch ? "cached-research" : "live", reasoningProvider: reasoningProvider(), researchRetrievedAt },
         };
-        if (committee.warnings.length === 0) analysisCache.set(analysisKey, { analysis, expiresAt: now + CACHE_TTL_MS });
+        if (warnings.length === 0) analysisCache.set(analysisKey, { analysis, expiresAt: now + CACHE_TTL_MS });
         await recordLiveFixture(input, analysis);
         sendStage("chair", "complete", "The Chair has concluded.");
         send("complete", analysis);

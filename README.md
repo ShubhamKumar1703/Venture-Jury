@@ -6,7 +6,7 @@ It is an MVP for OpenAI Build Week—not a trading product, CRM, or autonomous i
 
 ## Current MVP
 
-Phases 0 through 9 are complete.
+Phases 0 through 10 are complete.
 
 ```text
 Startup or concept
@@ -50,6 +50,8 @@ Risk challenge -> claimant response
   |
   v
 Chair synthesis packet -> verdict, consensus, coverage, and dissent
+  |
+  +-- Separate Venture Partner assessment -> first-principles inferences, risks, and recommendations
 ```
 
 The browser streams session milestones as they become available: provider outcomes, research dossier, evidence intelligence, each specialist position, the completed challenge exchange, and the Chair's conclusion. Cached and fixture sessions are explicitly labeled as replays.
@@ -65,6 +67,7 @@ The browser streams session milestones as they become available: provider outcom
 - Risk challenges an existing specialist claim in a separate reasoning turn; the original claimant responds in a separate turn.
 - The Chair receives the verified claim map, compact evidence index, specialist reviews, consensus, cross-examination, coverage, and remaining uncertainty.
 - Chair confidence is capped by the computed evidence-quality ceiling.
+- The evidence-based Chair verdict remains separate from the Venture Partner's hypothetical first-principles assessment. Venture Partner output is clearly limited to inferences, risks, and recommendations; it cannot upgrade evidence confidence or establish traction, customers, revenue, funding, pricing, or product-market fit.
 - Sparse, unavailable, or rate-limited research is represented as a limitation rather than fabricated evidence or customer sentiment.
 
 ## Research and evidence layer

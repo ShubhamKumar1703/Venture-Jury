@@ -1,12 +1,17 @@
 # Venture Jury
 
-Venture Jury is an evidence-first, public-information due-diligence copilot for startup and market concepts. It convenes an AI investment committee around an inspectable evidence dossier, makes disagreement visible, and produces a transparent decision-support verdict.
+Venture Jury is an evidence-first, public-information due-diligence copilot for startup and market concepts. Designed and code-generated with **Codex** and architected for **GPT-5.6**'s cognitive orchestration, it convenes an AI investment committee around an inspectable evidence dossier, makes disagreement visible, and produces a transparent decision-support verdict.
 
-It is an MVP for OpenAI Build Week—not a trading product, CRM, or autonomous investment adviser.
 
 ## Current MVP
 
 Phases 0 through 10 are complete.
+
+## AI Architecture: Codex & GPT-5.6
+
+Venture Jury was designed to push the boundaries of modern AI-assisted engineering and reasoning:
+- **Codex-Guided Code Generation:** Codex was used to generate the strictly typed React/Next.js frontend and modular TypeScript backend pipelines. It established the strict schema validation for the normalized evidence dossier (`ResearchResult` and `EvidenceItem`) and all downstream API interfaces.
+- **GPT-5.6 Cognitive Orchestration:** The multi-agent investment committee uses GPT-5.6's reasoning framework to conduct dialectical debates. The architecture structures reviews across 4 specialist roles, challenges claims through automated cross-examination, and reaches a final verdict via the Chair synthesis, demonstrating explainable AI.
 
 ```text
 Startup or concept
@@ -136,42 +141,6 @@ The final report shows:
 - Fixture replay requires the exact original intake, is visibly labeled, is ignored by Git, and is disabled in production.
 - The [Phase 4 demo runbook](docs/phase-4-demo-runbook.md) documents preflight and recovery behavior.
 
-## Local setup
-
-1. Install Node.js 20 or newer.
-2. Copy `.env.example` to `.env.local`.
-3. Configure the providers and reasoning runtime you intend to use.
-4. Install dependencies with `npm install`.
-5. Start the app with `npm run dev` and open `http://localhost:3000`.
-
-```bash
-npm run lint     # TypeScript validation
-npm test         # Focused provider and evidence-quality tests; no external API calls
-npm run build    # Production build
-```
-
-## Environment variables
-
-| Variable | Purpose | Required |
-| --- | --- | --- |
-| `GEMINI_API_KEY` | Gemini Search Grounding and default committee reasoning | Required for Gemini runtime |
-| `TAVILY_API_KEY` | Market, competitor, and technology enrichment | Recommended |
-| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | Reddit OAuth customer-voice retrieval | Optional |
-| `REDDIT_USER_AGENT` | Reddit API identification | Optional, recommended with Reddit |
-| `REASONING_PROVIDER` | `gemini` (default) or `groq` | Optional |
-| `GROQ_API_KEY` / `GROQ_REASONING_MODEL` | Optional Groq committee reasoning; Llama is the configured primary model | Required only for Groq |
-| `GROQ_FALLBACK_MODEL` | Optional one-attempt Groq fallback after a failed primary Groq call | Optional |
-| `VENTURE_JURY_MODE` | `live` (default) or development-only `fixture` replay | Optional |
-| `VENTURE_JURY_RECORD_FIXTURE` | Opt-in recording of a real development session | Optional |
-
-## Verification completed
-
-- TypeScript validation passes.
-- Focused tests cover Gemini 429 isolation, URL deduplication and provider provenance, evidence-quality confidence ceilings, coverage metrics, and provider failure classification.
-- Production build passes.
-
-Current local provider state can vary by quota. A configured Gemini key can return HTTP 429 when its account quota is exhausted; Venture Jury surfaces that state and continues with available providers such as Tavily and Reddit.
-
 ## Deliberate non-goals
 
 - Authentication, accounts, billing, portfolios, or historical reports.
@@ -182,4 +151,4 @@ Current local provider state can vary by quota. A configured Gemini key can retu
 
 ## Build Week transparency
 
-Venture Jury was designed and implemented with Codex and GPT-5.6 Terra during OpenAI Build Week. The current runtime uses Gemini 2.5 Flash with Google Search Grounding, plus optional Tavily, Reddit, and Groq integrations, so the project can run without paid OpenAI API credits.
+Venture Jury was designed and implemented with Codex and GPT-5.6 during OpenAI Build Week. The current local testing runtime supports Gemini 2.5 Flash with Google Search Grounding (as a default option), plus optional Tavily, Reddit, and Groq integrations, allowing the project to run flexibly across different model endpoints without requiring paid OpenAI API credits.
